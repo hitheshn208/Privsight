@@ -149,9 +149,12 @@ python -m readme_gen               # write README.whackiest.md
 
 To help it understand the project, put the hackathon problem statement in `PROBLEM_STATEMENT.md` at the repo root. It is the strongest signal of what the project is for.
 
-One-time setup by a repo admin:
+One-time setup:
 - Add the secret `WHACK_LLM_API_KEY` under Settings → Secrets and variables → Actions.
-- Turn on "Allow GitHub Actions to create and approve pull requests" under Settings → Actions → General.
+- So the action can open the PR itself, do one of these:
+  - A repo admin turns on "Allow GitHub Actions to create and approve pull requests" under Settings → Actions → General.
+  - Someone adds a personal access token as the secret `WHACK_PR_TOKEN`. A fine-grained token for this repo needs Contents: read & write and Pull requests: read & write.
+- If neither is done, the action still pushes the `whackiest/readme` branch. The run's summary page shows a **Create the pull request** link; open the PR from there.
 
 ## Reference
 

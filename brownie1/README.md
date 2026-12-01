@@ -137,7 +137,7 @@ The model comes from `README_MODEL`, then `COMMIT_MODEL`, then `READER_MODEL`.
 One-time repository setup:
 1. Add the secret `WHACK_LLM_API_KEY` (your DeepSeek key): Settings → Secrets and variables → Actions.
 2. Optional variables: `LLM_PROVIDER` (default `deepseek`) and `README_MODEL` (default `deepseek-chat`).
-3. Turn on "Allow GitHub Actions to create and approve pull requests": Settings → Actions → General.
+3. So the action can open the PR itself, either turn on "Allow GitHub Actions to create and approve pull requests" (Settings → Actions → General, admin only), or add a personal access token as the secret `WHACK_PR_TOKEN` (Contents and Pull requests: read & write). If PR creation is blocked, the job still succeeds: the `whackiest/readme` branch is pushed and the run summary links to a one-click "create pull request" page.
 
 To use it in another repository:
 
