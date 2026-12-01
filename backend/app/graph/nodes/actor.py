@@ -2,7 +2,7 @@
 
 from langchain_core.runnables import RunnableConfig
 
-from ...config import IMAGE_DETAIL
+from ...config import IMAGE_DETAIL, LLM_VISION
 from ...llm import add_usage, call_tools
 from ...prompts import ACTOR_SYSTEM, render_actor_context
 from ...schemas import AgentAction
@@ -11,6 +11,8 @@ from ...vision import compress_image
 from ._common import advance_plan, append_memory, describe_action, loop_error, read_allowed, screenshot_allowed
 
 _ACTION_FIELDS = set(AgentAction.model_fields) - {"type"}
+# Text-only models (LLM_VISION=0) are never offered a screenshot.
+_TOOLS = TOOLS if LLM_VISION else [t for t in TOOLS if t["function"]["name"] != "request_screenshot"]
 
 
 def _to_action(call: dict) -> dict:
@@ -74,7 +76,7 @@ def actor(state: dict, config: RunnableConfig) -> dict:
     messages = [{"role": "system", "content": ACTOR_SYSTEM}, {"role": "user", "content": content}]
     meta = {"session": state["session_id"], "image": bool(image_url), "step": state.get("total_steps", 0)}
 
-    call, usage = call_tools(messages, TOOLS, node="actor", meta=meta)
+    call, usage = call_tools(messages, _TOOLS, node="actor", meta=meta)
     totals = add_usage(state.get("usage"), usage)
 
     error = _validate(call, state, bool(image_url))
@@ -89,7 +91,7 @@ def actor(state: dict, config: RunnableConfig) -> dict:
                                 "function": {"name": call["name"], "arguments": call["raw_arguments"]}}],
             })
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": error})
-        call, usage = call_tools(messages, TOOLS, node="actor_retry", meta=meta)
+        call, usage = call_tools(messages, _TOOLS, node="actor_retry", meta=meta)
         totals = add_usage(totals, usage)
         if _validate(call, state, bool(image_url)):
             call = None

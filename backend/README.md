@@ -6,7 +6,7 @@
 python -m venv .venv
 source .venv/Scripts/activate      # Windows Git Bash; .venv/bin/activate elsewhere
 pip install -r requirements.txt
-cp .env.example .env               # fill in OPENAI_API_KEY (or LLM_PROVIDER=mistral + MISTRAL_API_KEY)
+cp .env.example .env               # fill in OPENAI_API_KEY (or LLM_PROVIDER=mistral/deepseek + its API key)
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 

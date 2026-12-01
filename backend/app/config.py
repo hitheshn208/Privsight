@@ -15,19 +15,25 @@ def _bool(name: str, default: bool) -> bool:
 
 # --- LLM -------------------------------------------------------------------
 # One OpenAI-compatible client serves every provider. For Ollama, LLM_BASE_URL
-# defaults to its OpenAI-compatible /v1 endpoint; for Mistral, to La Plateforme.
+# defaults to its OpenAI-compatible /v1 endpoint; for Mistral, to La Plateforme;
+# for DeepSeek, to api.deepseek.com.
+LLM_PROVIDERS = ("openai", "ollama", "mistral", "deepseek")
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai").strip().lower()
-if LLM_PROVIDER not in ("openai", "ollama", "mistral"):
-    raise RuntimeError(f"LLM_PROVIDER must be openai, ollama or mistral (got {LLM_PROVIDER!r})")
+if LLM_PROVIDER not in LLM_PROVIDERS:
+    raise RuntimeError(f"LLM_PROVIDER must be one of {', '.join(LLM_PROVIDERS)} (got {LLM_PROVIDER!r})")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY", "")
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 MISTRAL_BASE_URL = os.getenv("MISTRAL_BASE_URL", "https://api.mistral.ai/v1")
+DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL") or "https://api.deepseek.com"
 
 if LLM_PROVIDER == "ollama":
     LLM_BASE_URL = os.getenv("LLM_BASE_URL", f"{OLLAMA_BASE_URL.rstrip('/')}/v1")
 elif LLM_PROVIDER == "mistral":
     LLM_BASE_URL = os.getenv("LLM_BASE_URL") or MISTRAL_BASE_URL
+elif LLM_PROVIDER == "deepseek":
+    LLM_BASE_URL = os.getenv("LLM_BASE_URL") or DEEPSEEK_BASE_URL
 else:
     LLM_BASE_URL = os.getenv("LLM_BASE_URL") or None
 
@@ -79,6 +85,10 @@ MAX_PAGE_TEXT_CHARS = _int("MAX_PAGE_TEXT_CHARS", 6000)
 IMAGE_MAX_SIDE = _int("IMAGE_MAX_SIDE", 768)
 IMAGE_JPEG_QUALITY = _int("IMAGE_JPEG_QUALITY", 55)
 IMAGE_DETAIL = os.getenv("IMAGE_DETAIL", "low")
+# Whether the actor model accepts image input. DeepSeek's API is text-only, so
+# it defaults off there: the agent then never asks for screenshots and works
+# from the element list + read_page alone.
+LLM_VISION = _bool("LLM_VISION", LLM_PROVIDER != "deepseek")
 DEBUG_IMAGES = _bool("DEBUG_IMAGES", False)
 
 # --- Storage ---------------------------------------------------------------
@@ -90,6 +100,11 @@ if LLM_PROVIDER == "openai" and not OPENAI_API_KEY:
     raise RuntimeError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
 if LLM_PROVIDER == "mistral" and not MISTRAL_API_KEY:
     raise RuntimeError("MISTRAL_API_KEY is required when LLM_PROVIDER=mistral")
+if LLM_PROVIDER == "deepseek" and not DEEPSEEK_API_KEY:
+    raise RuntimeError("DEEPSEEK_API_KEY is required when LLM_PROVIDER=deepseek")
 
 # The key sent to whichever endpoint is active (Ollama ignores it).
-LLM_API_KEY = MISTRAL_API_KEY if LLM_PROVIDER == "mistral" else (OPENAI_API_KEY or "ollama")
+LLM_API_KEY = {
+    "mistral": MISTRAL_API_KEY,
+    "deepseek": DEEPSEEK_API_KEY,
+}.get(LLM_PROVIDER) or OPENAI_API_KEY or "ollama"

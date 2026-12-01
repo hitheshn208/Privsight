@@ -1,4 +1,4 @@
-"""Single OpenAI-compatible client for OpenAI, Mistral and Ollama, plus lightweight
+"""Single OpenAI-compatible client for OpenAI, Mistral, DeepSeek and Ollama, plus lightweight
 token-usage logging (append-only JSONL, one line per call)."""
 
 import json
@@ -19,6 +19,7 @@ from .config import (
     LLM_BASE_URL,
     LLM_PROVIDER,
     LLM_TIMEOUT_SECONDS,
+    LLM_VISION,
     PLANNER_MAX_TOKENS,
     PLANNER_MODEL,
     READER_MAX_TOKENS,
@@ -101,10 +102,13 @@ def _usage(response) -> dict:
     if usage is None:
         return {"prompt": 0, "completion": 0, "cached": 0}
     details = getattr(usage, "prompt_tokens_details", None)
+    cached = (getattr(details, "cached_tokens", 0) or 0) if details else 0
+    # DeepSeek reports its context-cache hits under its own field name.
+    cached = cached or getattr(usage, "prompt_cache_hit_tokens", 0) or 0
     return {
         "prompt": getattr(usage, "prompt_tokens", 0) or 0,
         "completion": getattr(usage, "completion_tokens", 0) or 0,
-        "cached": (getattr(details, "cached_tokens", 0) or 0) if details else 0,
+        "cached": cached,
     }
 
 
@@ -158,8 +162,22 @@ def parse_tool_call(tool_call: Any) -> dict:
     return {"id": call_id or "call_0", "name": name, "arguments": args, "raw_arguments": raw}
 
 
+def _strip_images(messages: list[dict]) -> list[dict]:
+    """Drop image parts for text-only models (e.g. DeepSeek), which reject them."""
+    out = []
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, list):
+            parts = [p for p in content if p.get("type") != "image_url"]
+            m = {**m, "content": "\n\n".join(p.get("text", "") for p in parts if p.get("type") == "text")}
+        out.append(m)
+    return out
+
+
 def call_tools(messages: list[dict], tools: list[dict], *, node: str, meta: dict | None = None) -> tuple[dict | None, dict]:
     """Forced single tool call. Returns (parsed_tool_call | None, usage)."""
+    if not LLM_VISION:
+        messages = _strip_images(messages)
     extra = {"parallel_tool_calls": False} if LLM_PROVIDER in ("openai", "mistral") else {}
     # Mistral's native spelling of "must call a tool" is "any".
     tool_choice = "any" if LLM_PROVIDER == "mistral" else "required"
@@ -180,13 +198,23 @@ def call_tools(messages: list[dict], tools: list[dict], *, node: str, meta: dict
 
 def call_json(role: Role, messages: list[dict], schema: dict, *, name: str, meta: dict | None = None) -> tuple[dict, dict]:
     """Structured output against a strict JSON schema. Returns (data, usage)."""
+    if LLM_PROVIDER == "deepseek":
+        # DeepSeek only has JSON mode (no json_schema): put the schema in the
+        # prompt instead. JSON mode also requires the word "json" in the prompt.
+        messages = [*messages, {
+            "role": "system",
+            "content": f"Reply with a single JSON object only, matching this JSON schema:\n{json.dumps(schema)}",
+        }]
+        response_format = {"type": "json_object"}
+    else:
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": name, "schema": schema, "strict": True},
+        }
     response, ms = _timed_create(
         model=_MODELS[role],
         messages=messages,
-        response_format={
-            "type": "json_schema",
-            "json_schema": {"name": name, "schema": schema, "strict": True},
-        },
+        response_format=response_format,
         **_generation_params(role),
     )
     usage = _usage(response)

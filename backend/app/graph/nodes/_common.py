@@ -1,4 +1,4 @@
-from ...config import MAX_JOURNAL_STORED, MAX_MEMORY_NOTES, MAX_SCREENSHOTS
+from ...config import LLM_VISION, MAX_JOURNAL_STORED, MAX_MEMORY_NOTES, MAX_SCREENSHOTS
 from ...prompts import _clip, short_url, strip_fragment
 
 MAX_SCROLL_DOWNS_PER_PAGE = 5
@@ -82,7 +82,8 @@ def read_allowed(state: dict) -> bool:
 
 def screenshot_allowed(state: dict) -> bool:
     return (
-        bool(state.get("screenshot_available"))
+        LLM_VISION
+        and bool(state.get("screenshot_available"))
         and state.get("screenshots_used", 0) < MAX_SCREENSHOTS
         and state.get("page_sig") not in state.get("screenshot_sigs", [])
     )
