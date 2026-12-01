@@ -2,33 +2,33 @@
  * PrivSight — Background Service Worker
  *
  * Responsibilities:
- *  1. Open the Side Panel when the user clicks the extension icon.
- *  2. Relay messages between the side panel and content scripts
- *     (needed because direct messaging across contexts requires a broker).
- *  3. Handle extension lifecycle events.
+ *  1. Run the agent loop and drive the floating island UI on the page
+ *     (agent-runner.js). Clicking the extension icon shows / hides the island.
+ *  2. Keep the execution state that content scripts read after navigations.
+ *  3. Host the local PII engine (offscreen document) and screenshot capture.
  */
 
-// ── Open Side Panel on icon click across browsers ────────
-if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+// Backend client (AgentBackendClient), local trace store and the agent runner
+importScripts('../shared/trace-store.js', '../sidepanel/session.js', 'agent-runner.js');
+
+// ── Extension icon toggles the floating island ───────────
+// The side panel is retired; make sure a panel behaviour saved by an older
+// version doesn't swallow the icon click.
+function disablePanelOnClick() {
+  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+  }
 }
+disablePanelOnClick();
 
 chrome.action.onClicked.addListener((tab) => {
-  if (chrome.sidePanel && chrome.sidePanel.open) {
-    chrome.sidePanel.open({ tabId: tab.id }).catch(() => {
-      if (tab.windowId) {
-        chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-      }
-    });
-  }
+  self.PrivSightRunner.toggleIsland(tab);
 });
 
 // ── Lifecycle logging ────────────────────────────────────
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('[PrivSight] Extension installed and ready (v2.0 — Side Panel).');
-  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
-    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
-  }
+  console.log('[PrivSight] Extension installed and ready (v2.1 — floating island).');
+  disablePanelOnClick();
   warmUpPiiEngine();
 });
 
@@ -107,6 +107,47 @@ async function clearExecutionState() {
   });
 }
 
+/**
+ * Updates the execution state content scripts read on every page load (it is
+ * how the Aurora overlay comes back after the agent navigates).
+ *   AGENT_WORKING { tabId } | AGENT_IDLE | SESSION_START {...} | SESSION_UPDATE { data } | SESSION_END
+ */
+async function applySessionMessage(msg) {
+  if (msg.type === 'AGENT_WORKING' && msg.tabId) {
+    const state = (await getExecutionState()) || {};
+    state.tabId = msg.tabId;
+    state.isOverlayActive = true;
+    state.updatedAt = Date.now();
+    await setExecutionState(state);
+  } else if (msg.type === 'AGENT_IDLE') {
+    const state = await getExecutionState();
+    if (state) {
+      state.isOverlayActive = false;
+      state.updatedAt = Date.now();
+      await setExecutionState(state);
+    }
+  } else if (msg.type === 'SESSION_START') {
+    warmUpPiiEngine();
+    await setExecutionState({
+      sessionId: msg.sessionId,
+      tabId: msg.tabId,
+      taskGoal: msg.taskGoal || '',
+      domain: msg.domain || '',
+      status: 'running',
+      isRunning: true,
+      isOverlayActive: true,
+      stepIndex: 0,
+      updatedAt: Date.now(),
+    });
+  } else if (msg.type === 'SESSION_UPDATE') {
+    const state = (await getExecutionState()) || {};
+    Object.assign(state, msg.data || {}, { updatedAt: Date.now() });
+    await setExecutionState(state);
+  } else if (msg.type === 'SESSION_END') {
+    await clearExecutionState();
+  }
+}
+
 // ── Track connected sidepanels, popups, and content scripts ─
 chrome.runtime.onConnect.addListener((port) => {
   // Content script connection (agent.js)
@@ -138,48 +179,16 @@ chrome.runtime.onConnect.addListener((port) => {
     return;
   }
 
-  // Side panel / popup connection
+  // Side panel / popup connection (legacy UIs; the agent runner calls
+  // applySessionMessage() directly)
   if (port.name === 'privsight-sidepanel' || port.name === 'privsight-popup') {
     let targetTabId = null;
 
     port.onMessage.addListener(async (msg) => {
-      if (msg.type === 'AGENT_WORKING' && msg.tabId) {
-        targetTabId = msg.tabId;
-        const state = (await getExecutionState()) || {};
-        state.tabId = msg.tabId;
-        state.isOverlayActive = true;
-        state.updatedAt = Date.now();
-        await setExecutionState(state);
-      } else if (msg.type === 'AGENT_IDLE') {
-        targetTabId = null;
-        const state = await getExecutionState();
-        if (state) {
-          state.isOverlayActive = false;
-          state.updatedAt = Date.now();
-          await setExecutionState(state);
-        }
-      } else if (msg.type === 'SESSION_START') {
-        targetTabId = msg.tabId || targetTabId;
-        warmUpPiiEngine();
-        const state = {
-          sessionId: msg.sessionId,
-          tabId: msg.tabId,
-          taskGoal: msg.taskGoal || '',
-          domain: msg.domain || '',
-          status: 'running',
-          isRunning: true,
-          isOverlayActive: true,
-          stepIndex: 0,
-          updatedAt: Date.now(),
-        };
-        await setExecutionState(state);
-      } else if (msg.type === 'SESSION_UPDATE') {
-        const state = (await getExecutionState()) || {};
-        Object.assign(state, msg.data || {}, { updatedAt: Date.now() });
-        await setExecutionState(state);
-      } else if (msg.type === 'SESSION_END') {
-        await clearExecutionState();
-      }
+      if (msg.type === 'AGENT_WORKING' && msg.tabId) targetTabId = msg.tabId;
+      else if (msg.type === 'AGENT_IDLE') targetTabId = null;
+      else if (msg.type === 'SESSION_START') targetTabId = msg.tabId || targetTabId;
+      await applySessionMessage(msg);
     });
 
     port.onDisconnect.addListener(async () => {

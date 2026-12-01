@@ -14,12 +14,10 @@
   "host_permissions": [
     "<all_urls>",
     "http://127.0.0.1:8000/*",
-    "http://localhost:8000/*"
+    "http://localhost:8000/*",
+    "http://172.1.58.61:8000/*"
   ],
   "options_page": "profile/profile.html",
-  "side_panel": {
-    "default_path": "sidepanel/sidepanel.html"
-  },
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -54,7 +52,8 @@
         "content/pii-config.js",
         "content/pii-autofill.js",
         "content/pii-guard.js",
-        "content/agent.js"
+        "content/agent.js",
+        "content/island.js"
       ],
       "run_at": "document_end"
     }
