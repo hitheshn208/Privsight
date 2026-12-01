@@ -293,17 +293,19 @@
           -28px 0 60px -12px rgba(0,0,0,.55), 0 50px 100px -20px rgba(0,0,0,.7), 0 30px 70px -30px rgba(37,99,235,.55);
       }
       .dock > *:not(.d-glow) { position: relative; z-index: 1; }
-      .d-glow { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; opacity: .8; }
-      .d-glow::before, .d-glow::after { content: ""; position: absolute; left: -25%; right: -25%; will-change: transform, opacity; }
-      .d-glow::before { bottom: -6%; height: 50%;
-        background: radial-gradient(110% 100% at 50% 100%, rgba(96,165,250,.95) 0%, rgba(59,130,246,.72) 30%, rgba(37,99,235,.36) 58%, rgba(30,64,175,.1) 78%, transparent 92%);
-        filter: blur(6px); animation: glowBreathe 9s ease-in-out infinite alternate; }
-      /* White light shining up from the bottom edge */
-      .d-glow::after { bottom: -2%; height: 9%;
-        background: radial-gradient(130% 100% at 50% 100%, rgba(235,245,255,.5) 0%, rgba(191,219,254,.29) 38%, rgba(147,197,253,.11) 62%, transparent 82%);
-        filter: blur(8px); animation: glowDrift 6s ease-in-out infinite alternate; }
-      @keyframes glowBreathe { from { transform: translate3d(-3%, 2%, 0) scale(1); opacity: .82; } to { transform: translate3d(3%, -2%, 0) scale(1.06); opacity: 1; } }
-      @keyframes glowDrift { from { transform: translate3d(-5%, 4%, 0) scaleX(.92); opacity: .7; } to { transform: translate3d(5%, 0, 0) scaleX(1.05); opacity: 1; } }
+      .d-glow { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; opacity: .86; }
+      .d-glow::before, .d-glow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; will-change: transform, opacity; }
+      /* Black fading through navy into blue, pale blue at the very bottom (as in the reference) */
+      .d-glow::before { height: 44%; transform-origin: 50% 100%;
+        background: linear-gradient(180deg, rgba(1,4,11,0) 0%, rgb(3,21,43) 24%, rgb(5,38,79) 46%, rgb(8,64,125) 64%,
+          rgb(19,93,178) 80%, rgb(50,116,190) 88%, rgb(72,132,206) 95%, rgb(108,160,222) 100%);
+        animation: glowBreathe 9s ease-in-out infinite alternate; }
+      /* Soft light rising from the bottom centre */
+      .d-glow::after { height: 13%; left: -20%; right: -20%;
+        background: radial-gradient(60% 100% at 50% 100%, rgba(170,205,245,.28) 0%, rgba(120,170,235,.12) 50%, transparent 80%);
+        filter: blur(6px); animation: glowDrift 7s ease-in-out infinite alternate; }
+      @keyframes glowBreathe { from { transform: scaleY(1); opacity: .93; } to { transform: scaleY(1.05); opacity: 1; } }
+      @keyframes glowDrift { from { transform: translate3d(-5%, 3%, 0); opacity: .75; } to { transform: translate3d(5%, 0, 0); opacity: 1; } }
       /* Blue only inside the panel (accents, user messages) */
       .dock { --accent: #60a5fa; --grad: linear-gradient(135deg, #93c5fd 0%, #3b82f6 50%, #38bdf8 100%); }
       .dock .msg.user { border-color: rgba(191,219,254,.22);
@@ -314,8 +316,32 @@
       .dock .ib:hover { background: rgba(96,165,250,.18); }
       .dock .d-working { border-color: rgba(147,197,253,.28); }
       .dock .d-head, .dock .d-stats { border-bottom-color: rgba(255,255,255,.07); }
-      .dock .d-stats div, .dock .d-site, .dock .d-mem, .dock .d-plan { background: rgba(255,255,255,.035); border-color: rgba(255,255,255,.08);
-        box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+      /* Top cards: dark glass with a faint blue tint and a lit top edge, to match the glow below */
+      .dock .d-stats div, .dock .d-site, .dock .d-mem, .dock .d-plan {
+        background: linear-gradient(180deg, rgba(96,165,250,.09), rgba(37,99,235,.03) 60%, rgba(255,255,255,.015));
+        border-color: rgba(147,197,253,.13);
+        box-shadow: inset 0 1px 0 rgba(191,219,254,.1), 0 6px 16px -10px rgba(0,0,0,.8); }
+      .dock .d-stats div { position: relative; overflow: hidden; transition: border-color .25s, transform .25s; }
+      .dock .d-stats div::after { content: ""; position: absolute; left: 14%; right: 14%; top: 0; height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(147,197,253,.55), transparent); }
+      .dock .d-stats div:hover { border-color: rgba(147,197,253,.28); transform: translateY(-1px); }
+      .dock .d-stats b { color: #f1f6ff; text-shadow: 0 0 14px rgba(96,165,250,.25); }
+      .dock .d-stats span { color: rgba(191,219,254,.62); }
+      .dock .d-stats .masked b { background: linear-gradient(180deg, #bfdbfe, #60a5fa); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+      .dock .d-site { transition: border-color .2s, background .2s; }
+      .dock .d-site:hover { border-color: rgba(147,197,253,.32); background: linear-gradient(180deg, rgba(96,165,250,.13), rgba(37,99,235,.04)); }
+      .dock .d-site input, .dock .d-mem .m-on { -webkit-appearance: none; appearance: none; flex: none; width: 17px; height: 17px; margin: 0;
+        border-radius: 5px; cursor: pointer; border: 1px solid rgba(147,197,253,.45); background: rgba(96,165,250,.08) center / 11px no-repeat;
+        transition: background-color .15s, border-color .15s, box-shadow .15s; }
+      .dock .d-mem .m-on { width: 14px; height: 14px; border-radius: 4px; background-size: 9px; }
+      .dock .d-site input:hover, .dock .d-mem .m-on:hover { border-color: rgba(191,219,254,.7); }
+      .dock .d-site input:checked, .dock .d-mem .m-on:checked { border-color: #60a5fa; background-color: #3b82f6;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+        box-shadow: 0 0 10px rgba(59,130,246,.45); }
+      .dock .d-site input:focus-visible, .dock .d-mem .m-on:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+      .dock .d-site span { color: rgba(226,236,255,.86); }
+      .dock .d-mem summary, .dock .d-plan h4 { color: rgba(147,197,253,.75); }
+      .dock .d-mem summary em, .dock .d-plan h4 em { color: rgba(191,219,254,.7); }
 
       /* Greeting */
       .d-empty { gap: 4px; }
@@ -329,28 +355,26 @@
       .dock .chip { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.12); }
       .dock .chip:hover { background: rgba(96,165,250,.16); border-color: rgba(96,165,250,.5); }
 
-      /* Glass "Ask anything" box sitting in the glow */
-      .dock .compose { padding: 8px 8px 8px 18px; border-radius: 26px; align-items: center;
-        background: linear-gradient(180deg, rgba(255,255,255,.07) 0%, rgba(147,197,253,.13) 50%, rgba(191,219,254,.23) 100%);
-        /* hairline outline: a little brighter along the top, fading down the sides (like frosted glass) */
+      /* Frosted "Ask anything" pill: darker glass on top, light blue towards the bottom (as in the reference) */
+      .dock .compose { padding: 17px 14px 17px 22px; border-radius: 30px; align-items: center; gap: 10px;
+        background: linear-gradient(180deg, rgba(255,255,255,.08) 0%, rgba(255,255,255,.11) 42%, rgba(170,210,255,.22) 78%, rgba(200,226,255,.29) 100%);
         border: 1px solid transparent;
-        -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3);
-        box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.26), 0 8px 24px -12px rgba(2,6,23,.55); }
+        -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.1); }
       .dock .compose:focus-within { border-color: transparent;
-        box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.34), 0 8px 24px -12px rgba(2,6,23,.55); }
-      .dock .compose textarea { margin: 0; color: #fff; }
-      .dock .compose textarea::placeholder { color: rgba(255,255,255,.7); }
-      /* Send: a small frosted circle that belongs to the box */
-      .dock .send { background: rgba(255,255,255,.2); color: #fff;
-        box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.3);
-        transition: background .2s, color .2s, transform .12s; }
-      .dock .send:hover { background: rgba(255,255,255,.28); transform: scale(1.05); }
-      .dock .send:disabled { background: rgba(255,255,255,.08); color: rgba(255,255,255,.5); opacity: 1; filter: none;
-        box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.38), inset 0 0 0 1px rgba(255,255,255,.18); }
+      .dock .compose textarea { margin: 0; color: #fff; font-size: 15px; }
+      .dock .compose textarea::placeholder { color: rgba(255,255,255,.82); }
+      /* Send: just the arrow, where the reference has its voice icon */
+      .dock .send { width: 30px; height: 30px; background: transparent; color: #fff; box-shadow: none;
+        transition: opacity .2s, transform .12s; }
+      .dock .send:hover { background: transparent; transform: translateX(2px); }
+      .dock .send:disabled { background: transparent; color: #fff; opacity: .7; filter: none; box-shadow: none; }
+      .dock .send svg { width: 19px; height: 19px; filter: drop-shadow(0 1px 2px rgba(2,6,23,.35)); }
       .dock .d-working, .dock .d-ask { background: rgba(8,12,28,.55); border-color: rgba(255,255,255,.14);
         -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-      .dock .hint { color: rgba(255,255,255,.72); justify-content: center; }
-      .dock .hint svg { color: #bfdbfe; }
+      .dock .hint { color: rgba(255,255,255,.9); justify-content: center; text-shadow: 0 1px 2px rgba(2,6,23,.35); }
+      .dock .hint svg { color: #fff; }
       /* Smaller screens (laptops): tighter spacing and type */
       .dock.compact { font-size: 12.5px; }
       .dock.compact .d-head { padding: 10px 10px 9px 13px; gap: 8px; }
@@ -369,13 +393,13 @@
       .dock.compact .d-hello { font-size: 12.5px; }
       .dock.compact .d-empty h3.d-greet { font-size: 21px; margin-bottom: 14px; }
       .dock.compact .chip { height: 26px; padding: 0 10px; font-size: 11.5px; }
-      .dock.compact .compose { margin: 0 10px 8px; padding: 6px 6px 6px 14px; border-radius: 22px; }
-      .dock.compact textarea { font-size: 13px; }
-      .dock.compact .send { width: 30px; height: 30px; }
+      .dock.compact .compose { margin: 0 10px 8px; padding: 13px 10px 13px 18px; border-radius: 26px; }
+      .dock.compact .compose textarea { font-size: 13.5px; }
+      .dock.compact .send { width: 26px; height: 26px; }
       .dock.compact .d-working, .dock.compact .d-ask { margin: 0 10px 8px; padding: 8px 8px 8px 10px; }
       .dock.compact .hint { font-size: 9.5px; padding: 0 8px 9px; white-space: nowrap; gap: 4px; }
-      .dock.compact .d-glow::before { height: 44%; }
-      .dock.compact .d-glow::after { height: 8%; }
+      .dock.compact .d-glow::before { height: 39%; }
+      .dock.compact .d-glow::after { height: 12%; }
       @media (prefers-reduced-motion: reduce) {
         .d-glow::before, .d-glow::after, .dock .msg.user, .d-empty:not([hidden]) > * { animation: none; }
       }
