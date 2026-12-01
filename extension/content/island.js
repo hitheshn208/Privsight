@@ -43,7 +43,8 @@
   const SITE_HOST = location.hostname.replace(/^www\./, '').toLowerCase();
   let visible = false;
   let docked = false;              // shown as a full-height side panel
-  let mode = null;                 // 'pill' | 'bubble' | 'card' | 'dock'
+  let mode = null;                 // 'bubble' (working robot) | 'dock' (side panel)
+  let lastPhase = null;
   let pos = { x: 0.5, y: 0.86 };   // island centre, as fractions of the viewport
   let drag = null;
   let draft = '';
@@ -66,7 +67,8 @@
     float: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="11" y="11" width="7" height="6" rx="1.2" fill="currentColor" stroke="none"/>', 15),
   };
   const robot = (cls = '') =>
-    `<span class="robot ${cls}"><img src="${FACE}" alt="" draggable="false"><span class="gaze"><i class="eye l"></i><i class="eye r"></i></span></span>`;
+    `<span class="robot ${cls}"><img src="${FACE}" alt="" draggable="false"><span class="gaze"><i class="eye l"></i><i class="eye r"></i></span>` +
+    '<span class="redact" aria-hidden="true"><svg viewBox="0 0 120 30"><text x="60" y="23" text-anchor="middle" textLength="114" lengthAdjust="spacingAndGlyphs">[REDACTED]</text></svg></span></span>';
 
   const host = document.createElement('div');
   host.id = HOST_ID;
@@ -129,6 +131,21 @@
         transform-origin: 50% 50%; animation: blink 5.2s infinite; }
       .eye.l { left: 37.5%; }
       .eye.r { left: 56.3%; }
+      .eye { transition: opacity .18s ease; }
+      /* Now and then while working the eyes turn into a glowing [REDACTED]: the agent can't see your data */
+      .redact { position: absolute; left: 25%; width: 50%; top: 36.5%; height: 16%; opacity: 0; pointer-events: none; }
+      .redact svg { width: 100%; height: 100%; display: block; overflow: visible;
+        filter: drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 3px rgba(147,197,253,.85)); }
+      .redact text { fill: #fff; font: 600 27px/1 Bahnschrift, "Arial Narrow", "Segoe UI", system-ui, sans-serif; }
+      .island.redacting :is(.bubble, .look) .eye { opacity: 0; }
+      .island.redacting :is(.bubble, .look) .redact { animation: redactIn 1.8s ease both; }
+      @keyframes redactIn {
+        0% { opacity: 0; transform: scale(.92); }
+        9% { opacity: 1; transform: scale(1); }
+        13% { opacity: .35; }
+        17%, 84% { opacity: 1; transform: scale(1); }
+        100% { opacity: 0; transform: scale(.97); }
+      }
       @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(.12); } }
       @keyframes look {
         0%, 6%    { transform: translate(0, 0); }
@@ -267,6 +284,102 @@
       .d-working .btn:hover { background: #f43f5e; border-color: #f43f5e; }
       .dock .compose { margin: 0 12px 10px; }
 
+      /* Side panel look: black, a slow blue glow rising from the bottom, deep shadows */
+      .island.mode-dock {
+        background:
+          linear-gradient(#030408, #030408) padding-box,
+          linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.05) 40%, rgba(96,165,250,.45)) border-box;
+        box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 2px 4px rgba(0,0,0,.35), 0 18px 36px -10px rgba(0,0,0,.6),
+          -28px 0 60px -12px rgba(0,0,0,.55), 0 50px 100px -20px rgba(0,0,0,.7), 0 30px 70px -30px rgba(37,99,235,.55);
+      }
+      .dock > *:not(.d-glow) { position: relative; z-index: 1; }
+      .d-glow { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; opacity: .8; }
+      .d-glow::before, .d-glow::after { content: ""; position: absolute; left: -25%; right: -25%; will-change: transform, opacity; }
+      .d-glow::before { bottom: -6%; height: 50%;
+        background: radial-gradient(110% 100% at 50% 100%, rgba(96,165,250,.95) 0%, rgba(59,130,246,.72) 30%, rgba(37,99,235,.36) 58%, rgba(30,64,175,.1) 78%, transparent 92%);
+        filter: blur(6px); animation: glowBreathe 9s ease-in-out infinite alternate; }
+      /* White light shining up from the bottom edge */
+      .d-glow::after { bottom: -2%; height: 9%;
+        background: radial-gradient(130% 100% at 50% 100%, rgba(235,245,255,.5) 0%, rgba(191,219,254,.29) 38%, rgba(147,197,253,.11) 62%, transparent 82%);
+        filter: blur(8px); animation: glowDrift 6s ease-in-out infinite alternate; }
+      @keyframes glowBreathe { from { transform: translate3d(-3%, 2%, 0) scale(1); opacity: .82; } to { transform: translate3d(3%, -2%, 0) scale(1.06); opacity: 1; } }
+      @keyframes glowDrift { from { transform: translate3d(-5%, 4%, 0) scaleX(.92); opacity: .7; } to { transform: translate3d(5%, 0, 0) scaleX(1.05); opacity: 1; } }
+      /* Blue only inside the panel (accents, user messages) */
+      .dock { --accent: #60a5fa; --grad: linear-gradient(135deg, #93c5fd 0%, #3b82f6 50%, #38bdf8 100%); }
+      .dock .msg.user { border-color: rgba(191,219,254,.22);
+        background: linear-gradient(120deg, #1d4ed8, #2563eb 35%, #3b82f6 65%, #0ea5e9) 0 0 / 220% 100%;
+        box-shadow: 0 6px 16px -8px rgba(37,99,235,.7), inset 0 1px 0 rgba(255,255,255,.18);
+        filter: brightness(.9) saturate(.92); animation: msgShift 7s ease-in-out infinite alternate; }
+      @keyframes msgShift { to { background-position: 100% 0; } }
+      .dock .ib:hover { background: rgba(96,165,250,.18); }
+      .dock .d-working { border-color: rgba(147,197,253,.28); }
+      .dock .d-head, .dock .d-stats { border-bottom-color: rgba(255,255,255,.07); }
+      .dock .d-stats div, .dock .d-site, .dock .d-mem, .dock .d-plan { background: rgba(255,255,255,.035); border-color: rgba(255,255,255,.08);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+
+      /* Greeting */
+      .d-empty { gap: 4px; }
+      .d-empty:not([hidden]) > * { animation: riseIn .6s cubic-bezier(.2,.8,.2,1) both; }
+      .d-empty > :nth-child(2) { animation-delay: .06s !important; }
+      .d-empty > :nth-child(3) { animation-delay: .14s !important; }
+      @keyframes riseIn { from { opacity: 0; transform: translateY(8px); } }
+      .d-hello { margin: 0; font-size: 14px; font-weight: 500; color: rgba(255,255,255,.62); letter-spacing: .01em; }
+      .d-empty h3.d-greet { margin: 2px 0 18px; font-size: 27px; line-height: 1.18; font-weight: 650; letter-spacing: -.015em; color: #fff;
+        text-shadow: 0 2px 18px rgba(0,0,0,.6); }
+      .dock .chip { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.12); }
+      .dock .chip:hover { background: rgba(96,165,250,.16); border-color: rgba(96,165,250,.5); }
+
+      /* Glass "Ask anything" box sitting in the glow */
+      .dock .compose { padding: 8px 8px 8px 18px; border-radius: 26px; align-items: center;
+        background: linear-gradient(180deg, rgba(255,255,255,.07) 0%, rgba(147,197,253,.13) 50%, rgba(191,219,254,.23) 100%);
+        /* hairline outline: a little brighter along the top, fading down the sides (like frosted glass) */
+        border: 1px solid transparent;
+        -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3);
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.26), 0 8px 24px -12px rgba(2,6,23,.55); }
+      .dock .compose:focus-within { border-color: transparent;
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.34), 0 8px 24px -12px rgba(2,6,23,.55); }
+      .dock .compose textarea { margin: 0; color: #fff; }
+      .dock .compose textarea::placeholder { color: rgba(255,255,255,.7); }
+      /* Send: a small frosted circle that belongs to the box */
+      .dock .send { background: rgba(255,255,255,.2); color: #fff;
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.3);
+        transition: background .2s, color .2s, transform .12s; }
+      .dock .send:hover { background: rgba(255,255,255,.28); transform: scale(1.05); }
+      .dock .send:disabled { background: rgba(255,255,255,.08); color: rgba(255,255,255,.5); opacity: 1; filter: none;
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+      .dock .d-working, .dock .d-ask { background: rgba(8,12,28,.55); border-color: rgba(255,255,255,.14);
+        -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+      .dock .hint { color: rgba(255,255,255,.72); justify-content: center; }
+      .dock .hint svg { color: #bfdbfe; }
+      /* Smaller screens (laptops): tighter spacing and type */
+      .dock.compact { font-size: 12.5px; }
+      .dock.compact .d-head { padding: 10px 10px 9px 13px; gap: 8px; }
+      .dock.compact .d-head .robot { width: 30px; height: 30px; }
+      .dock.compact .title { font-size: 13px; }
+      .dock.compact .ib { width: 25px; height: 25px; }
+      .dock.compact .ib svg { width: 13px; height: 13px; }
+      .dock.compact .d-stats { padding: 9px 11px; gap: 6px; }
+      .dock.compact .d-stats div { padding: 6px 8px; border-radius: 10px; }
+      .dock.compact .d-stats b { font-size: 15px; }
+      .dock.compact .d-stats span { font-size: 9.5px; }
+      .dock.compact .d-site { margin: 8px 10px 0; padding: 6px 9px; font-size: 11.5px; }
+      .dock.compact .d-mem, .dock.compact .d-plan { margin-left: 10px; margin-right: 10px; padding: 6px 10px; }
+      .dock.compact .d-body { padding: 12px; }
+      .dock.compact .msg { font-size: 12.5px; }
+      .dock.compact .d-hello { font-size: 12.5px; }
+      .dock.compact .d-empty h3.d-greet { font-size: 21px; margin-bottom: 14px; }
+      .dock.compact .chip { height: 26px; padding: 0 10px; font-size: 11.5px; }
+      .dock.compact .compose { margin: 0 10px 8px; padding: 6px 6px 6px 14px; border-radius: 22px; }
+      .dock.compact textarea { font-size: 13px; }
+      .dock.compact .send { width: 30px; height: 30px; }
+      .dock.compact .d-working, .dock.compact .d-ask { margin: 0 10px 8px; padding: 8px 8px 8px 10px; }
+      .dock.compact .hint { font-size: 9.5px; padding: 0 8px 9px; white-space: nowrap; gap: 4px; }
+      .dock.compact .d-glow::before { height: 44%; }
+      .dock.compact .d-glow::after { height: 8%; }
+      @media (prefers-reduced-motion: reduce) {
+        .d-glow::before, .d-glow::after, .dock .msg.user, .d-empty:not([hidden]) > * { animation: none; }
+      }
+
       /* Todo list from the planner */
       .d-plan { margin: 10px 12px 0; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
       .d-plan[hidden] { display: none; }
@@ -389,6 +502,7 @@
       </div>
 
       <div class="layer dock" role="complementary" aria-label="PrivSight">
+        <div class="d-glow" aria-hidden="true"></div>
         <div class="d-head">
           ${robot('look')}
           <div class="d-title">
@@ -400,7 +514,7 @@
           <button class="ib profile" type="button" title="Saved logins" aria-label="Saved logins">${ICONS.profile}</button>
           <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
           <button class="ib review-btn" type="button" title="Review before sending (Alt+R)" aria-label="Review before sending">${ICONS.eye}</button>
-          <button class="ib float-btn" type="button" title="Float on the page" aria-label="Float on the page">${ICONS.float}</button>
+          <button class="ib float-btn" type="button" title="Shrink to the robot" aria-label="Shrink to the robot">${ICONS.float}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
         </div>
         <div class="d-stats" aria-label="Privacy this task">
@@ -429,9 +543,8 @@
         </details>
         <div class="d-body" aria-live="polite">
           <div class="d-empty">
-            ${robot()}
-            <h3>How can I help on this page?</h3>
-            <p>PrivSight works on this page while your personal data stays masked on your device.</p>
+            <p class="d-hello">Hello</p>
+            <h3 class="d-greet">How can I help<br>you today?</h3>
             <div class="chips">
               <button class="chip" type="button" data-prompt="Find something on this page">Find something</button>
               <button class="chip" type="button" data-prompt="Fill out this form">Fill a form</button>
@@ -443,7 +556,7 @@
         <div class="d-ask"></div>
         <div class="d-working">${robot('look')}<span></span><button class="btn d-stop" type="button">Stop</button></div>
         <div class="compose">
-          <textarea rows="1" placeholder="Ask PrivSight to do something…" aria-label="Ask PrivSight"></textarea>
+          <textarea rows="1" placeholder="Ask anything…" aria-label="Ask PrivSight"></textarea>
           <button class="send" type="button" title="Send" aria-label="Send" disabled>${ICONS.send}</button>
         </div>
         <div class="hint">${ICONS.shield}Personal data is masked on this device before anything reaches the AI.</div>
@@ -460,6 +573,7 @@
     rec: $('.s-rec'),
     rem: $('.s-rem'),
     empty: $('.d-empty'),
+    hello: $('.d-hello'),
     msgs: $('.d-msgs'),
     body: $('.d-body'),
     ask: $('.d-ask'),
@@ -532,12 +646,42 @@
   chrome.runtime.onMessage.addListener(onRuntimeMessage);
   cleanups.push(() => chrome.runtime.onMessage.removeListener(onRuntimeMessage));
 
+  // ── [REDACTED] eyes ─────────────────────────────────────────
+  // While working, at random moments the robot's eyes become "[REDACTED]" for a
+  // moment, then it goes back to looking around.
+  let redacting = false;
+  let redactTimer = 0;
+  function setRedacting(on) {
+    redacting = on;
+    island.classList.toggle('redacting', on);
+  }
+  function scheduleRedact() {
+    if (redactTimer || redacting) return;
+    redactTimer = setTimeout(() => {
+      redactTimer = 0;
+      if (state.phase !== 'working' || !visible || document.hidden) { if (state.phase === 'working') scheduleRedact(); return; }
+      setRedacting(true);
+      redactTimer = setTimeout(() => {
+        redactTimer = 0;
+        setRedacting(false);
+        if (state.phase === 'working') scheduleRedact();
+      }, 1800);
+    }, 3500 + Math.random() * 6500);
+  }
+  function stopRedact() {
+    clearTimeout(redactTimer);
+    redactTimer = 0;
+    if (redacting) setRedacting(false);
+  }
+  cleanups.push(stopRedact);
+
   // ── Rendering ───────────────────────────────────────────────
+  // Side panel whenever it is shown; while the agent works it shrinks to the
+  // robot (unless the user opened the panel from the robot to watch / steer).
   function modeFor(s) {
-    if (docked || s.phase === 'review') return 'dock';
-    if (s.phase === 'working') return 'bubble';
-    if (s.phase === 'ask' || (s.phase === 'done' && s.messages.length)) return 'card';
-    return 'pill';
+    if (s.phase !== 'working') docked = false;
+    if (s.phase === 'working' && !docked) return 'bubble';
+    return 'dock';
   }
 
   function render() {
@@ -550,10 +694,13 @@
 
     const next = modeFor(state);
     const appearing = mode === null;
-    const changed = next !== mode;
+    // A task ending also hands the cursor back, even if the panel was already open
+    const changed = next !== mode || (lastPhase === 'working' && state.phase !== 'working');
+    lastPhase = state.phase;
     mode = next;
     // Appearing: place it without the morph / slide animation
-    island.className = `island mode-${mode}${state.phase === 'working' ? ' is-working' : ''}${appearing ? ' no-anim' : ''}`;
+    island.className = `island mode-${mode}${state.phase === 'working' ? ' is-working' : ''}${redacting ? ' redacting' : ''}${appearing ? ' no-anim' : ''}`;
+    if (state.phase === 'working') scheduleRedact(); else stopRedact();
     if (appearing) requestAnimationFrame(() => requestAnimationFrame(() => island.classList.remove('no-anim')));
 
     if (mode === 'bubble') {
@@ -640,6 +787,10 @@
 
     dk.body.hidden = false;
     dk.empty.hidden = state.messages.length > 0;
+    if (!dk.empty.hidden) {
+      const h = new Date().getHours();
+      dk.hello.textContent = h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening';
+    }
     renderMessages(dk.msgs, dk.body);
 
     dk.ask.replaceChildren();
@@ -657,6 +808,7 @@
     dk.compose.hidden = Boolean(asking);
     dk.input.placeholder = working ? 'Change or refine the goal…' : DOCK_PLACEHOLDER;
     dk.newBtn.hidden = working || Boolean(asking);
+    $('.float-btn').hidden = !working;
 
     renderPlan();
     renderMemory();
@@ -794,7 +946,6 @@
 
   function setDocked(next) {
     docked = Boolean(next);
-    try { chrome.storage.local.set({ [DOCK_KEY]: docked }); } catch (_) {}
     render();
   }
 
@@ -805,7 +956,10 @@
     const vh = window.innerHeight;
     island.style.setProperty('--pill-w', `${Math.min(PILL_W, vw - 2 * MARGIN)}px`);
     island.style.setProperty('--card-w', `${Math.min(CARD_W, vw - 2 * MARGIN)}px`);
-    island.style.setProperty('--dock-w', `${Math.min(DOCK_W, vw - 2 * DOCK_GAP)}px`);
+    // Side panel scales with the screen: full size on big displays, slimmer and tighter on laptops
+    const dockW = Math.round(Math.max(300, Math.min(DOCK_W, vw * 0.255)));
+    island.style.setProperty('--dock-w', `${Math.min(dockW, vw - 2 * DOCK_GAP)}px`);
+    layers.dock.classList.toggle('compact', vw < 1500 || vh < 760);
     island.style.setProperty('--dock-h', `${Math.max(200, vh - 2 * DOCK_GAP)}px`);
     const layer = layers[mode];
     const w = layer.offsetWidth;
@@ -1019,10 +1173,6 @@
   // Position dragged on another page / tab
   const onStorage = (changes, area) => {
     if (area !== 'local') return;
-    if (changes[DOCK_KEY] && Boolean(changes[DOCK_KEY].newValue) !== docked) {
-      docked = Boolean(changes[DOCK_KEY].newValue);
-      render();
-    }
     // Text typed in another tab (ignored only while the user is typing in this one)
     if (changes[DRAFT_KEY] && !typingHere()) applyDraft(changes[DRAFT_KEY].newValue);
     if (!changes[POS_KEY] || drag) return;
@@ -1041,7 +1191,6 @@
   chrome.storage.local.get([POS_KEY, DOCK_KEY, DRAFT_KEY], (items) => {
     const saved = !chrome.runtime.lastError && items?.[POS_KEY];
     if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) pos = saved;
-    docked = Boolean(!chrome.runtime.lastError && items?.[DOCK_KEY]);
     draft = String((!chrome.runtime.lastError && items?.[DRAFT_KEY]) || '');
     try {
       chrome.runtime.sendMessage({ type: 'ISLAND_HELLO' }, (resp) => {
