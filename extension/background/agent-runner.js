@@ -284,18 +284,31 @@
     await refreshMemoryUi();
   }
 
-  function openPage(target, tab) {
-    if (target === 'dashboard') {
-      chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html') });
-    } else if (target === 'profile') {
-      // Offer the ID/bank toggle for the site the island was opened on
-      let query = '';
+  /**
+   * Everything outside the chat lives in the dashboard (dashboard/dashboard.html):
+   * #overview, #tasks, #logins (saved logins), #memory. An open dashboard tab is reused.
+   */
+  async function openPage(target, tab) {
+    const section = target === 'profile' ? 'logins' : ['tasks', 'logins', 'memory', 'overview'].includes(target) ? target : 'tasks';
+    // Saved logins: highlight the site the island was opened on
+    let query = '';
+    if (section === 'logins') {
       try {
         const url = new URL(tab?.url || '');
         if (/^https?:$/.test(url.protocol)) query = `?site=${encodeURIComponent(url.origin)}`;
       } catch (_) {}
-      chrome.tabs.create({ url: chrome.runtime.getURL(`profile/profile.html${query}`) });
     }
+    const base = chrome.runtime.getURL('dashboard/dashboard.html');
+    const url = `${base}${query}#${section}`;
+    try {
+      const existing = (await chrome.tabs.query({})).find((t) => typeof t.url === 'string' && t.url.startsWith(base));
+      if (existing) {
+        await chrome.tabs.update(existing.id, { url, active: true });
+        if (existing.windowId != null) chrome.windows.update(existing.windowId, { focused: true }).catch(() => {});
+        return;
+      }
+    } catch (_) {}
+    chrome.tabs.create({ url });
   }
 
   // ══════════════════════════════════════════════════════════════

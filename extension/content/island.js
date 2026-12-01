@@ -571,19 +571,11 @@
             <span class="d-status"><i></i><b>Ready</b></span>
           </div>
           <span class="spacer"></span>
-          <button class="ib new" type="button" title="New task" aria-label="New task">${ICONS.plus}</button>
-          <button class="ib profile" type="button" title="Saved logins" aria-label="Saved logins">${ICONS.profile}</button>
-          <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
-          <button class="ib review-btn" type="button" title="Review before sending (Alt+R)" aria-label="Review before sending">${ICONS.eye}</button>
+          <button class="ib new" type="button" title="New chat" aria-label="New chat">${ICONS.plus}</button>
+          <button class="ib dashboard" type="button" title="Dashboard: tasks, saved logins, memory and stats" aria-label="Open dashboard">${ICONS.dashboard}</button>
           <button class="ib float-btn" type="button" title="Shrink to the robot" aria-label="Shrink to the robot">${ICONS.float}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
         </div>
-        <div class="d-stats" aria-label="Privacy this task">
-          <div><b class="s-found">0</b><span>Elements scanned</span></div>
-          <div><b class="s-rec">0</b><span>Sensitive found</span></div>
-          <div class="masked"><b class="s-rem">0</b><span>Masked locally</span></div>
-        </div>
-        <label class="d-site" title="When on, PrivSight shows you the personal data it found on this site and lets you choose what the AI may see before anything is sent."><input type="checkbox" class="site-on"><span>Let me choose what the AI sees on <b class="site-host"></b></span></label>
         <div class="d-review" hidden>
           <h4>Review before sending</h4>
           <p class="r-reason" hidden></p>
@@ -598,10 +590,6 @@
             <button class="btn primary r-send" type="button">Send to AI</button>
           </div>
         </div>
-        <div class="d-plan" hidden><h4>Plan <em></em></h4><ol></ol><div class="updating" hidden>Updating the plan with your change…</div></div>
-        <details class="d-mem"><summary>Memory <em></em></summary><ul></ul>
-          <div class="m-row"><label><input type="checkbox" class="m-on"> Remember between tasks</label><button type="button" class="m-clear">Clear all</button></div>
-        </details>
         <div class="d-body" aria-live="polite">
           <div class="d-empty">
             <p class="d-hello">Hello</p>
@@ -630,9 +618,6 @@
   const dk = {
     status: $('.d-status'),
     statusText: $('.d-status b'),
-    found: $('.s-found'),
-    rec: $('.s-rec'),
-    rem: $('.s-rem'),
     empty: $('.d-empty'),
     hello: $('.d-hello'),
     msgs: $('.d-msgs'),
@@ -644,18 +629,6 @@
     input: $('.dock textarea'),
     send: $('.dock .send'),
     newBtn: $('.dock .new'),
-    plan: $('.d-plan'),
-    planList: $('.d-plan ol'),
-    planCount: $('.d-plan h4 em'),
-    planUpdating: $('.d-plan .updating'),
-    mem: $('.d-mem'),
-    memList: $('.d-mem ul'),
-    memCount: $('.d-mem summary em'),
-    memOn: $('.d-mem .m-on'),
-    reviewBtn: $('.dock .review-btn'),
-    site: $('.d-site'),
-    siteOn: $('.d-site .site-on'),
-    siteHost: $('.d-site .site-host'),
     review: $('.d-review'),
     reviewReason: $('.d-review .r-reason'),
     reviewList: $('.d-review ul'),
@@ -883,11 +856,6 @@
     dk.status.className = `d-status ${cls}`;
     dk.statusText.textContent = label;
 
-    const stats = state.stats || {};
-    dk.found.textContent = Number(stats.found || 0).toLocaleString();
-    dk.rec.textContent = Number(stats.recognized || 0).toLocaleString();
-    dk.rem.textContent = Number(stats.removed || 0).toLocaleString();
-
     dk.body.hidden = false;
     dk.empty.hidden = state.messages.length > 0;
     layers.dock.classList.toggle('has-chat', state.messages.length > 0);
@@ -907,26 +875,21 @@
     }
 
     dk.working.hidden = !working;
-    dk.workingText.textContent = state.status || 'Working on this page…';
+    const prog = planProgress(state.plan);
+    const statusText = state.status || 'Working on this page…';
+    dk.workingText.textContent = prog ? `Step ${Math.min(prog.done + 1, prog.total)} of ${prog.total} · ${statusText}` : statusText;
+    dk.workingText.title = prog && prog.current ? prog.current : '';
     // While working, the box stays open: a message changes the running task's goal
     dk.compose.hidden = Boolean(asking);
     dk.input.placeholder = working ? 'Change or refine the goal…' : DOCK_PLACEHOLDER;
     dk.newBtn.hidden = working || Boolean(asking);
     $('.float-btn').hidden = !working;
 
-    renderPlan();
-    renderMemory();
     renderReview();
   }
 
   function renderReview() {
     const reviewing = state.phase === 'review' && state.review;
-    dk.reviewBtn.classList.toggle('armed', Boolean(state.reviewArmed));
-    dk.reviewBtn.title = state.reviewArmed ? 'Review is on for the next step' : 'Review before sending (Alt+R)';
-    dk.siteHost.textContent = SITE_HOST;
-    dk.site.hidden = !SITE_HOST || reviewing;
-    dk.siteOn.checked = (state.reviewSites || []).includes(SITE_HOST);
-
     dk.review.hidden = !reviewing;
     if (!reviewing) return;
     // The review panel takes the place of the chat while it is open
@@ -934,8 +897,6 @@
     dk.working.hidden = true;
     dk.compose.hidden = true;
     dk.ask.hidden = true;
-    dk.plan.hidden = true;
-    dk.mem.hidden = true;
     dk.status.className = 'd-status ask';
     dk.statusText.textContent = 'Review before sending';
 
@@ -985,67 +946,6 @@
     const done = plan.filter((t) => t.status === 'done' || t.status === 'skipped').length;
     const current = plan.find((t) => t.status === 'active');
     return { done, total: plan.length, current: current ? current.goal : '' };
-  }
-
-  function renderPlan() {
-    const plan = Array.isArray(state.plan) ? state.plan : [];
-    dk.plan.hidden = plan.length === 0;
-    const prog = planProgress(plan);
-    dk.planCount.textContent = prog ? `${prog.done}/${prog.total}` : '';
-    dk.planList.replaceChildren(...plan.map((t) => {
-      const li = document.createElement('li');
-      li.className = `todo ${t.status || 'pending'}`;
-      const mark = document.createElement('i');
-      mark.textContent = t.status === 'done' ? '✓' : '';
-      const text = document.createElement('span');
-      text.className = 't-text';
-      text.textContent = t.goal;
-      if (t.result && t.status === 'done') {
-        const res = document.createElement('span');
-        res.className = 't-res';
-        res.textContent = t.result;
-        res.title = t.result;
-        text.append(res);
-      }
-      li.append(mark, text);
-      if (t.tab) {
-        const chip = document.createElement('span');
-        chip.className = 't-tab';
-        chip.textContent = t.tab;
-        li.append(chip);
-      }
-      return li;
-    }));
-    dk.planUpdating.hidden = !state.pendingUpdate;
-  }
-
-  function renderMemory() {
-    const mem = state.memory;
-    dk.mem.hidden = !mem;
-    if (!mem) return;
-    const items = Array.isArray(mem.items) ? mem.items : [];
-    dk.memCount.textContent = items.length ? `(${items.length})` : '';
-    dk.memOn.checked = mem.on !== false;
-    if (!items.length) {
-      const empty = document.createElement('li');
-      empty.className = 'm-empty';
-      empty.textContent = mem.on === false ? 'Memory is off.' : 'Nothing remembered yet. Results and preferences from finished tasks show up here.';
-      dk.memList.replaceChildren(empty);
-      return;
-    }
-    dk.memList.replaceChildren(...items.map((m) => {
-      const li = document.createElement('li');
-      const text = document.createElement('span');
-      text.textContent = m.text;
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.title = 'Forget this';
-      del.setAttribute('aria-label', 'Forget this');
-      del.textContent = '✕';
-      del.addEventListener('click', () => send({ type: 'ISLAND_MEMORY', op: 'remove', id: m.id }));
-      li.append(text, del);
-      return li;
-    }));
   }
 
   function setDocked(next) {
@@ -1168,14 +1068,10 @@
   ui.stop.addEventListener('click', () => send({ type: 'ISLAND_STOP' }));
   // Floating bubble: open the side panel to type a goal change
   ui.goalBtn.addEventListener('click', () => { setDocked(true); setTimeout(focusInput, 280); });
-  dk.reviewBtn.addEventListener('click', () => send({ type: 'ISLAND_REVIEW_ARM' }));
-  dk.siteOn.addEventListener('change', () => send({ type: 'ISLAND_REVIEW_SITE', host: SITE_HOST, on: dk.siteOn.checked }));
   $('.d-review .r-redact').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'redact_all' }));
   $('.d-review .r-allow').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'allow_all' }));
   $('.d-review .r-cancel').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'cancel' }));
   $('.d-review .r-send').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'send' }));
-  dk.memOn.addEventListener('change', () => send({ type: 'ISLAND_MEMORY', op: 'toggle', on: dk.memOn.checked }));
-  $('.d-mem .m-clear').addEventListener('click', () => send({ type: 'ISLAND_MEMORY', op: 'clear' }));
   $('.d-stop').addEventListener('click', () => send({ type: 'ISLAND_STOP' }));
   shadow.querySelectorAll('.dock-btn').forEach((b) => b.addEventListener('click', () => setDocked(true)));
   $('.float-btn').addEventListener('click', () => setDocked(false));

@@ -13,6 +13,9 @@
 (() => {
   'use strict';
 
+  // Shown inside the dashboard's "Saved logins" section (dashboard/hub.js)
+  if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');
+
   const KEYS = globalThis.PrivSightConfig.storageKeys;
   const { mount: mountVaultForm, send } = globalThis.PrivSightVaultForm;
   const NOTICE_KEY = 'privsightLegacyProfileRemoved';

@@ -1,0 +1,1100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrivSight — How it works</title>
+<!--
+  PrivSight: animated walkthrough of the real capture pipeline.
+  Self-contained: no network, no dependencies. Open this file in Chrome or Edge.
+
+  Keys:  → / Space  next step      ←  previous step
+         P  play / pause            R  restart scene      Shift+R  restart all
+         F  fullscreen              M  reduced motion     1–9  jump to scene
+         S  sidebar: pick a presentation (Private browsing agent / Password filling)
+         URL: ?deck=redaction or ?deck=passwords, optional &scene=N&step=K
+
+  Structure: SCENES (bottom of the script) lists every scene and its steps.
+  Each step only adds a class (k0, k1, …) to the stage; CSS draws that state,
+  so going back and forth is deterministic. A few steps also run a small JS
+  effect (typing, character scramble) from EFFECTS.
+-->
+<style>
+  :root {
+    --bg: #fafaf9;
+    --ink: #0b0d12;
+    --ink-2: #3f4350;
+    --muted: #8a8f9c;
+    --line: #e6e6e9;
+    --card: #ffffff;
+    --blue: #2563eb;
+    --blue-soft: #e8efff;
+    --red: #e5484d;
+    --red-soft: #fdecec;
+    --green: #16a34a;
+    --green-soft: #e7f6ec;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --ease-io: cubic-bezier(.65, 0, .35, 1);
+    --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased; }
+
+  /* ── 1920×1080 stage, scaled to fit ─────────────────────── */
+  .viewport { position: fixed; inset: 0; display: grid; place-items: center; transition: left .45s var(--ease); }
+  body.menu .viewport { left: 320px; }
+  /* always-visible tab that opens the sidebar (top-right, hidden while the sidebar is open) */
+  .menu-tab { position: fixed; right: 16px; top: 14px; z-index: 55; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 12px;
+    border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.92); backdrop-filter: blur(10px); cursor: pointer;
+    font: 600 14px "Segoe UI", system-ui, sans-serif; color: var(--ink-2); box-shadow: 0 8px 24px -16px rgba(15,18,30,.4); transition: opacity .3s; }
+  .menu-tab:hover { color: var(--ink); background: #fff; }
+  body.menu .menu-tab { opacity: 0; pointer-events: none; }
+  .side-menu { position: fixed; left: 0; top: 0; bottom: 0; width: 320px; z-index: 60; background: #fff; border-right: 1px solid var(--line);
+    transform: translateX(-100%); transition: transform .45s var(--ease); display: flex; flex-direction: column; box-shadow: 0 0 40px -20px rgba(15,18,30,.3); }
+  body.menu .side-menu { transform: none; }
+  .side-menu header { padding: 26px 22px 14px; display: flex; align-items: center; justify-content: space-between; }
+  .side-menu header b { font-size: 17px; font-weight: 650; }
+  .side-menu header button { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; color: var(--muted); font-size: 18px; }
+  .side-menu header button:hover { background: #f0f0f2; color: var(--ink); }
+  .feat { list-style: none; margin: 0; padding: 4px 12px 20px; overflow-y: auto; display: grid; gap: 2px; }
+  .feat button { width: 100%; display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: start; text-align: left; padding: 11px 12px;
+    border: 0; border-radius: 12px; background: transparent; cursor: pointer; font: inherit; color: var(--ink); }
+  .feat button:hover { background: #f4f4f6; }
+  .feat button.on { background: var(--blue-soft); }
+  .feat .no { font: 700 13px/22px var(--mono); color: var(--muted); }
+  .feat button.on .no { color: var(--blue); }
+  .feat .t { font-size: 15.5px; font-weight: 620; line-height: 22px; }
+  .feat .d { display: block; font-size: 13px; color: var(--muted); line-height: 1.4; margin-top: 2px; font-weight: 400; }
+  .feat .all { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; margin-bottom: 6px; padding-bottom: 14px; }
+  .side-menu footer { margin-top: auto; padding: 14px 22px 20px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); line-height: 1.5; }
+  .stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; }
+  .stage * { transition-timing-function: var(--ease); }
+
+  /* scene header */
+  .eyebrow { position: absolute; left: 96px; top: 64px; display: flex; gap: 18px; align-items: baseline;
+    font-size: 20px; letter-spacing: .02em; color: var(--muted); z-index: 30; }
+  .eyebrow b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .eyebrow span { transition: opacity .4s; }
+
+  /* caption */
+  .caption { position: absolute; left: 96px; right: 96px; bottom: 64px; z-index: 30; pointer-events: none; }
+  .caption h2 { margin: 0; font-size: 46px; line-height: 1.12; font-weight: 650; letter-spacing: -.02em; max-width: 1500px; }
+  .caption p { margin: 12px 0 0; font-size: 23px; line-height: 1.4; color: var(--ink-2); max-width: 1300px; }
+  .caption .swap { transition: opacity .35s, transform .5s var(--ease); }
+  .caption.out .swap { opacity: 0; transform: translateY(8px); }
+
+  .layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .6s; }
+  .sc1 .L1, .sc2 .L2, .sc3 .L3, .sc4 .L4, .sc5 .L5, .sc6 .L6, .sc7 .L7, .sc8 .L8, .sc9 .L9 { opacity: 1; }
+
+  /* ── Browser mock (shared across scenes) ────────────────── */
+  .browser { position: absolute; left: 360px; top: 140px; width: 1200px; height: 720px; transform-origin: 0 0;
+    border-radius: 18px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 1px 2px rgba(15,18,30,.04), 0 30px 70px -30px rgba(15,18,30,.25);
+    transition: transform 1.1s var(--ease), opacity .7s; z-index: 10; }
+  .chrome { height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--line);
+    border-radius: 18px 18px 0 0; background: #f6f6f7; }
+  .dots { display: flex; gap: 8px; }
+  .dots i { width: 12px; height: 12px; border-radius: 50%; background: #dcdce0; }
+  .url { flex: 1; max-width: 520px; height: 30px; border-radius: 9px; background: #fff; border: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 14px; color: var(--ink-2); }
+  .url svg { color: var(--muted); }
+  .ext { margin-left: auto; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; }
+  .page-wrap { position: absolute; left: 0; right: 0; top: 52px; bottom: 0; overflow: hidden; border-radius: 0 0 18px 18px; }
+
+  /* the fictional page */
+  .page { position: absolute; inset: 0; background: #fff; font-size: 15px; color: #1d2030; }
+  .nav { height: 64px; display: flex; align-items: center; gap: 26px; padding: 0 32px; border-bottom: 1px solid #efeff2; }
+  .logo { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 18px; margin-right: 12px; }
+  .logo i { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, #111827, #4b5563); transform: rotate(45deg) scale(.8); }
+  .nav a { color: #4b5060; text-decoration: none; font-weight: 500; }
+  .search { margin-left: auto; width: 250px; height: 36px; border-radius: 10px; border: 1px solid #e3e3e8; display: flex; align-items: center;
+    padding: 0 12px; color: #9a9eab; font-size: 14px; gap: 8px; }
+  .menu-btn { height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid #e3e3e8; display: flex; align-items: center; gap: 6px; font-weight: 500; }
+  .grid { position: absolute; left: 32px; right: 32px; top: 96px; bottom: 32px; display: grid; grid-template-columns: 440px 420px 1fr; gap: 24px; }
+  .pcard { border: 1px solid #ececf0; border-radius: 16px; padding: 22px; background: #fff; }
+  .pcard h4 { margin: 0 0 14px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #9a9eab; font-weight: 600; }
+  .who { display: flex; gap: 18px; align-items: center; margin-bottom: 18px; }
+  .photo { position: relative; width: 92px; height: 92px; border-radius: 50%; overflow: hidden; flex: none; background: #eef0f4; }
+  .who b { display: block; font-size: 24px; font-weight: 650; letter-spacing: -.01em; }
+  .who small { color: #7c8190; font-size: 14px; }
+  .rows { display: grid; gap: 12px; }
+  .row { display: grid; grid-template-columns: 96px 1fr; align-items: baseline; font-size: 15.5px; }
+  .row > span:first-child { color: #8a8f9c; font-size: 14px; }
+  .btn { position: relative; height: 42px; padding: 0 18px; border-radius: 11px; border: 1px solid #e0e0e6; background: #fff;
+    font: 600 15px/1 inherit; display: inline-flex; align-items: center; justify-content: center; color: #1d2030; }
+  .btn.dark { background: #111827; color: #fff; border-color: #111827; }
+  .stack { display: grid; gap: 24px; align-content: start; }
+  .big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; margin: 2px 0 4px; }
+  .sub { color: #8a8f9c; font-size: 14px; margin-bottom: 16px; }
+  .field { position: relative; height: 42px; border-radius: 11px; border: 1px solid #e0e0e6; display: flex; align-items: center; padding: 0 14px;
+    font-size: 20px; letter-spacing: .18em; color: #1d2030; margin: 8px 0 12px; }
+  .field .pw { transition: opacity .3s; }
+  .qr-card { display: grid; justify-items: center; align-content: start; gap: 12px; text-align: center; }
+  .qr { position: relative; width: 168px; height: 168px; }
+  .qr svg, .photo svg { display: block; width: 100%; height: 100%; }
+  .qr-card small { color: #8a8f9c; font-size: 13.5px; }
+
+  /* interactive elements: numbered marks */
+  .mk { position: relative; }
+  .badge { position: absolute; left: -15px; top: -14px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 7px;
+    background: var(--blue); color: #fff; font: 700 12.5px/22px var(--mono); text-align: center; z-index: 3;
+    opacity: 0; transform: scale(.4); transition: opacity .3s, transform .45s cubic-bezier(.3,1.5,.5,1); box-shadow: 0 3px 8px -2px rgba(37,99,235,.55); }
+  .mk::after { content: ""; position: absolute; inset: -4px; border-radius: 13px; border: 2px solid var(--blue); opacity: 0; transition: opacity .3s; }
+  .show-marks .badge { opacity: 1; transform: none; }
+  .show-marks .mk::after { opacity: .55; }
+
+  /* PII spans */
+  .pii { position: relative; display: inline-block; border-radius: 6px; padding: 0 3px; margin: 0 -3px; transition: background .4s, color .4s, box-shadow .4s; white-space: nowrap; }
+  .pii .tag { position: absolute; left: 0; top: -21px; font: 700 10.5px/16px var(--mono); letter-spacing: .04em; color: #fff; background: var(--red);
+    padding: 0 6px; border-radius: 5px; opacity: 0; transform: translateY(4px); transition: opacity .3s, transform .4s; white-space: nowrap; }
+  .page .pii .tag { left: calc(100% + 8px); top: 50%; transform: translate(-4px, -50%); }
+  .hl .page .pii .tag { transform: translate(0, -50%); }
+  .hl .pii { background: var(--red-soft); color: var(--red); box-shadow: inset 0 0 0 1.5px rgba(229,72,77,.5); }
+  .hl .pii .tag { opacity: 1; transform: none; }
+  .pii.red { font-family: var(--mono); font-size: .9em; background: #f1f2f5; color: #5b6070; box-shadow: none; }
+  .hl .pii.red { background: #f1f2f5; color: #5b6070; box-shadow: none; }
+  .hl .pii.red .tag { opacity: 0; }
+
+  /* face / QR masks (screenshot only) */
+  .mask { position: absolute; inset: -2px; background: #000; transform: scaleX(0); transform-origin: left; transition: transform .9s var(--ease-io); }
+  .on .mask { transform: none; }
+
+  /* PrivSight on the page: the dock, the working robot, the observing outline */
+  .aurora { position: absolute; inset: 0; border-radius: 0 0 18px 18px; pointer-events: none; opacity: 0; transition: opacity .6s;
+    box-shadow: inset 0 0 0 3px rgba(37,99,235,.7), inset 0 0 40px rgba(37,99,235,.18); z-index: 6; }
+  .dock { position: absolute; right: 14px; top: 14px; bottom: 14px; width: 318px; border-radius: 22px; background: #05070c; color: #fff; z-index: 8;
+    overflow: hidden; box-shadow: 0 24px 50px -16px rgba(0,0,0,.55); opacity: 0; transform: translateX(40px);
+    transition: opacity .6s, transform .8s var(--ease), border-radius .8s; transform-origin: 100% 100%; }
+  .dock::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 46%;
+    background: linear-gradient(180deg, transparent, rgba(5,38,79,.9) 55%, rgba(50,116,190,.85) 92%, rgba(130,175,230,.8)); }
+  .dock-head { position: relative; display: flex; align-items: center; gap: 10px; padding: 18px 18px 0; font-weight: 650; font-size: 15px; }
+  .dock-head .robot-s { width: 28px; height: 28px; }
+  .dock-mid { position: relative; position: absolute; left: 0; right: 0; top: 34%; text-align: center; }
+  .dock-mid small { color: rgba(255,255,255,.6); font-size: 13px; }
+  .dock-mid div { font-size: 23px; font-weight: 650; line-height: 1.2; margin-top: 6px; }
+  .dock-in { position: absolute; left: 16px; right: 16px; bottom: 18px; height: 54px; border-radius: 27px; display: flex; align-items: center; padding: 0 18px;
+    background: linear-gradient(180deg, rgba(255,255,255,.1), rgba(200,226,255,.26)); box-shadow: inset 0 1px 0 rgba(255,255,255,.3); font-size: 15px; }
+  .dock-in .ph { color: rgba(255,255,255,.55); }
+  .dock-in .typed { white-space: pre; }
+  .dock-in .caret { width: 2px; height: 20px; background: #fff; margin-left: 2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .bot { position: absolute; right: 26px; bottom: 26px; width: 76px; height: 76px; z-index: 9; opacity: 0; transform: scale(.3); transition: opacity .5s, transform .7s cubic-bezier(.3,1.4,.5,1); }
+  .bot .robot-s { width: 100%; height: 100%; filter: drop-shadow(0 12px 16px rgba(15,18,30,.3)); }
+  .bot .eyes { animation: look 3.2s var(--ease-io) infinite; }
+  @keyframes look { 0%, 18% { transform: translateX(0); } 30%, 48% { transform: translateX(-5px); } 60%, 78% { transform: translateX(5px); } 90%, 100% { transform: translateX(0); } }
+  .bot-label { position: absolute; right: 112px; bottom: 48px; z-index: 9; font-size: 14px; font-weight: 600; color: var(--blue); background: #fff;
+    border: 1px solid #dbe5fb; border-radius: 999px; padding: 7px 14px; opacity: 0; transform: translateX(8px); transition: opacity .5s .3s, transform .6s .3s; }
+
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 12; border-radius: 0 0 18px 18px; }
+
+  /* ── Scene 1 ── */
+  .sc1 .browser { animation: rise 1.1s var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(30px) scale(.98); } }
+  .sc1.k1 .dock { opacity: 1; transform: none; }
+  .sc1.k3 .dock { opacity: 0; transform: scale(.12); border-radius: 50%; transition: opacity .5s .25s, transform .8s var(--ease-io), border-radius .6s; }
+  .sc1.k3 .bot, .sc2 .bot, .sc4 .bot, .sc5.k2 .bot, .sc7 .bot { opacity: 1; transform: none; }
+  .sc1.k3 .bot-label { opacity: 1; transform: none; }
+  .sc1.k3 .aurora, .sc2 .aurora, .sc4 .aurora, .sc5.k2 .aurora, .sc7 .aurora { opacity: 1; }
+
+  /* ── Scene 2 ── */
+  .scanline { position: absolute; left: 0; right: 0; top: 0; height: 120px; z-index: 7; pointer-events: none; opacity: 0;
+    background: linear-gradient(180deg, transparent, rgba(37,99,235,.10) 70%, rgba(37,99,235,.5) 99%, transparent);
+    border-bottom: 2px solid rgba(37,99,235,.65); }
+  .sc2.k0:not(.k1) .scanline { animation: scan 2.2s var(--ease-io) .3s both; }
+  @keyframes scan { 0% { opacity: 0; transform: translateY(-120px); } 10% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; transform: translateY(690px); } }
+  .sc2.k2 .browser { transform: translate(-264px, 30px) scale(.78); }
+  .domlist { position: absolute; left: 1100px; top: 170px; width: 724px; display: grid; gap: 12px; }
+  .el { font: 15.5px/1.55 var(--mono); background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 18px 12px 62px; position: relative;
+    color: var(--ink-2); opacity: 0; transform: translateX(-60px); transition: opacity .5s, transform .8s var(--ease); box-shadow: 0 10px 24px -18px rgba(15,18,30,.3); }
+  .el .n { position: absolute; left: 16px; top: 13px; min-width: 30px; height: 26px; border-radius: 8px; background: var(--blue); color: #fff; text-align: center; font-weight: 700; font-size: 14px; line-height: 26px; }
+  .el .k { color: var(--muted); } .el .s { color: #0f5132; } .el .nl { color: var(--red); }
+  .sc2.k2 .el { opacity: 1; transform: none; }
+  .domhead { position: absolute; left: 1100px; top: 128px; font: 600 15px var(--mono); color: var(--muted); opacity: 0; transition: opacity .5s .2s; }
+  .sc2.k2 .domhead { opacity: 1; }
+
+  /* ── Scene 3 ── */
+  .sc3 .browser, .sc6 .browser, .sc8 .browser, .sc9 .browser { opacity: 0; transform: translate(-200px, 120px) scale(.5); pointer-events: none; }
+  .p3 { position: absolute; top: 170px; }
+  .col-h { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 18px; }
+  .src { left: 96px; width: 470px; }
+  .line { font-size: 22px; padding: 12px 18px; border-radius: 12px; background: #fff; border: 1px solid var(--line); margin-bottom: 10px; color: var(--ink-2);
+    opacity: 0; transform: translateX(-24px); transition: opacity .5s, transform .7s; }
+  .sc3 .line { opacity: 1; transform: none; }
+  .engines { left: 640px; width: 560px; }
+  .eng { display: grid; grid-template-columns: 46px 1fr; gap: 16px; align-items: center; padding: 16px 18px; border-radius: 16px; background: #fff;
+    border: 1px solid var(--line); margin-bottom: 12px; transition: border-color .4s, box-shadow .4s, background .4s; }
+  .eng i { width: 46px; height: 46px; border-radius: 13px; background: #f1f2f5; display: grid; place-items: center; color: var(--muted); transition: background .4s, color .4s; font-style: normal; }
+  .eng b { display: block; font-size: 21px; font-weight: 620; }
+  .eng small { display: block; font-size: 15.5px; color: var(--muted); margin-top: 2px; }
+  .sc3.k1 .e1, .sc3.k2 .e2, .sc3.k3 .e3, .sc3.k4 .e4 { border-color: rgba(37,99,235,.45); box-shadow: 0 14px 30px -20px rgba(37,99,235,.6); }
+  .sc3.k1 .e1 i, .sc3.k2 .e2 i, .sc3.k3 .e3 i, .sc3.k4 .e4 i { background: var(--blue); color: #fff; }
+  .out3 { left: 1280px; width: 544px; }
+  .res { font-size: 22px; padding: 12px 18px; border-radius: 12px; background: #fff; border: 1px solid var(--line); margin-bottom: 10px; color: var(--ink-2); min-height: 52px; }
+  .res .pii .tag { top: -12px; left: auto; right: -10px; transform: translateY(4px) scale(.9); }
+  .res .pii.on { background: var(--red-soft); color: var(--red); box-shadow: inset 0 0 0 1.5px rgba(229,72,77,.5); }
+  .res .pii.on .tag { opacity: 1; transform: scale(.9); }
+  .ok { display: inline-block; margin-left: 10px; font: 700 13px/22px var(--mono); color: var(--green); background: var(--green-soft); border-radius: 6px; padding: 0 8px;
+    opacity: 0; transition: opacity .4s .5s; vertical-align: 2px; }
+  .sc3.k2 .ok { opacity: 1; }
+  .device { position: absolute; left: 640px; top: 860px; display: inline-flex; align-items: center; gap: 10px; padding: 0; font-size: 18px; color: var(--green); font-weight: 600; opacity: 0; transition: opacity .6s; }
+  .device { top: 96px; left: auto; right: 96px; }
+  .sc3 .device, .sc4 .device-4 { opacity: 1; }
+  .pipe { position: absolute; left: 566px; top: 230px; width: 74px; height: 420px; pointer-events: none; }
+  .pipe path, .pipe2 path { stroke-dasharray: 6 8; animation: flow 1s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -14; } }
+  .pipe2 { position: absolute; left: 1200px; top: 230px; width: 80px; height: 420px; }
+
+  /* ── Scene 4 ── */
+  .sc4.k2 .browser { transform: translate(-264px, 90px) scale(.62); }
+
+  .cmp { position: absolute; left: 1010px; top: 230px; width: 814px; border-radius: 18px; background: #fff; border: 1px solid var(--line); overflow: hidden;
+    box-shadow: 0 30px 60px -36px rgba(15,18,30,.35); opacity: 0; transform: translateX(40px); transition: opacity .6s .35s, transform .9s var(--ease) .35s; }
+  .sc4.k2 .cmp { opacity: 1; transform: none; }
+  .cmp .r { display: grid; grid-template-columns: 150px 1fr 1fr; align-items: center; padding: 13px 24px; border-top: 1px solid #f0f0f2; font-size: 20px; }
+  .cmp .r:first-child { border-top: 0; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; background: #fafafa; }
+  .cmp .lab { color: var(--muted); font-size: 17px; }
+  .cmp .was { color: var(--red); }
+  .cmp .now { font-family: var(--mono); font-size: 17px; color: #5b6070; }
+  .cmp .keep { color: var(--ink); }
+  .cmp .keep:last-child::after { content: "  \2713 kept"; color: var(--green); font-size: 14px; font-weight: 600; }
+
+  /* ── Scene 5 ── */
+  .sc5.k0 .field .pw { opacity: 0; }
+  .sc5.k2 .field .pw { opacity: 1; }
+  .sc5.k1 .browser { transform: translate(-264px, 90px) scale(.62); }
+  .sc5.k1 .flash { animation: flash .7s ease-out both; }
+  @keyframes flash { 0% { opacity: 0; } 15% { opacity: .95; } 100% { opacity: 0; } }
+  .shot { position: absolute; left: 360px; top: 192px; width: 1200px; height: 668px; transform-origin: 0 0; border-radius: 12px; overflow: hidden; z-index: 11;
+    box-shadow: 0 0 0 1px rgba(15,18,30,.1), 0 40px 80px -30px rgba(15,18,30,.45); opacity: 0; pointer-events: none; }
+  .shot .page { border-radius: 12px; }
+  .sc5.k1 .shot { animation: shotOut 1.3s var(--ease) .25s both; }
+  @keyframes shotOut { from { opacity: 1; transform: translate(-264px, 70px) scale(.62); } to { opacity: 1; transform: translate(732px, 70px) scale(.62); } }
+  .shot-tag { position: absolute; left: 1092px; top: 690px; font-size: 18px; font-weight: 600; color: var(--ink); opacity: 0; transition: opacity .5s; z-index: 12; display: flex; gap: 10px; align-items: center; }
+  .sc5.k1 .shot-tag { opacity: 1; transition-delay: 1.2s; }
+  .live-tag { position: absolute; left: 96px; top: 690px; font-size: 18px; font-weight: 600; z-index: 12; opacity: 0; transition: opacity .5s; display: flex; gap: 10px; align-items: center; }
+  .sc5.k1 .live-tag { opacity: 1; transition-delay: 1.2s; }
+  .live-tag .g { color: var(--green); opacity: 0; transition: opacity .4s; }
+  .sc5.k2 .live-tag .g { opacity: 1; }
+  .live-tag .n { transition: opacity .3s; }
+  .sc5.k2 .live-tag .n { display: none; }
+  .steps5 { position: absolute; left: 96px; top: 120px; display: flex; gap: 10px; z-index: 30; }
+  .chip { font-size: 16px; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--muted); transition: all .4s; }
+  .sc5.k0 .c0, .sc5.k1 .c1, .sc5.k2 .c2, .sc5.k3 .c3, .sc5.k4 .c4 { color: var(--ink); border-color: #c9ccd4; }
+  .sc5.k0 .c0::before, .sc5.k1 .c1::before, .sc5.k2 .c2::before, .sc5.k3 .c3::before, .sc5.k4 .c4::before { content: "✓ "; color: var(--green); }
+  .eyebrow { top: 64px; }
+
+  /* ── Scene 6 ── */
+  .bound { position: absolute; left: 958px; top: 150px; height: 700px; width: 4px; }
+  .bound line { stroke-dasharray: 700; stroke-dashoffset: 700; transition: stroke-dashoffset 1.2s var(--ease-io); }
+  .sc6 .bound line { stroke-dashoffset: 0; }
+  .bound-l { position: absolute; left: 960px; top: 120px; transform: translateX(-50%); font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink); font-weight: 700; background: var(--bg); padding: 0 12px; }
+  .side { position: absolute; top: 190px; width: 760px; }
+  .side.l { left: 96px; } .side.r { left: 1064px; }
+  .side h3 { margin: 0 0 6px; font-size: 32px; font-weight: 650; letter-spacing: -.01em; }
+  .side .hint { font-size: 18px; color: var(--muted); margin-bottom: 24px; }
+  .vault { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 560px; }
+  .vault div { font-size: 18px; padding: 12px 16px; border-radius: 12px; background: var(--red-soft); color: #b4232a; display: flex; justify-content: space-between; align-items: center; gap: 10px; white-space: nowrap; }
+  .vault div::after { content: "on device"; font-size: 12.5px; font-weight: 600; color: #c2474c; opacity: .75; }
+  .thumb { margin-top: 26px; width: 560px; display: flex; gap: 18px; align-items: center; }
+  .thumb .t { width: 230px; height: 128px; border-radius: 10px; overflow: hidden; position: relative; box-shadow: 0 0 0 1px rgba(15,18,30,.1), 0 14px 30px -18px rgba(15,18,30,.4); flex: none; background: #fff; }
+  .thumb .t .page { width: 1200px; height: 668px; transform: scale(.1917); transform-origin: 0 0; }
+  .thumb b { display: block; font-size: 19px; }
+  .thumb small { font-size: 16px; color: var(--muted); }
+  .server { display: grid; gap: 12px; width: 620px; margin-left: 136px; }
+  .srv { padding: 18px 22px; border-radius: 16px; background: #fff; border: 1px solid var(--line); font-size: 21px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .srv small { font-size: 15px; color: var(--muted); font-weight: 500; font-family: var(--mono); }
+  .srv.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .srv.dark small { color: rgba(255,255,255,.6); }
+  .wire { position: absolute; left: 620px; top: 700px; width: 680px; height: 40px; }
+  .wire-l { position: absolute; left: 960px; top: 744px; background: var(--bg); padding: 2px 12px; z-index: 2; font: 600 15px var(--mono); color: var(--muted); transform: translateX(-50%); white-space: nowrap; }
+  .packet { position: absolute; left: 740px; top: 640px; width: 440px; font: 14.5px/1.55 var(--mono); padding: 14px 18px; border-radius: 14px; background: #fff;
+    border: 1px solid #c9d7f7; color: var(--ink-2); box-shadow: 0 20px 40px -24px rgba(37,99,235,.6); opacity: 0; z-index: 5; }
+  .packet .k { color: var(--muted); } .packet .s { color: #0f5132; } .packet b { color: var(--blue); }
+  .sc6.k1 .pk1 { animation: toRight 2s var(--ease-io) both; }
+  @keyframes toRight { 0% { opacity: 0; transform: translate(-560px, 0) scale(.9); } 12% { opacity: 1; } 100% { opacity: 1; transform: translate(460px, 0) scale(.9); } }
+  .sc6.k2 .pk1 { animation: none; opacity: .0; }
+  .pk2 { width: 380px; border-color: #e6d7a8; box-shadow: 0 20px 40px -24px rgba(180,130,20,.5); }
+  .sc6.k2 .pk2 { animation: toLeft 1.8s var(--ease-io) both; }
+  @keyframes toLeft { 0% { opacity: 0; transform: translate(520px, 0) scale(.9); } 12% { opacity: 1; } 100% { opacity: 1; transform: translate(-560px, 0); } }
+  .sc6.k3 .pk2 { animation: none; opacity: 0; transition: opacity .3s; }
+  .flyshot { position: absolute; left: 96px; top: 477px; width: 230px; height: 132px; border-radius: 10px; overflow: hidden; background: #fff; opacity: 0;
+    box-shadow: 0 0 0 1px rgba(37,99,235,.4), 0 18px 40px -16px rgba(37,99,235,.6); z-index: 6; }
+  .flyshot .page { width: 1200px; height: 668px; transform: scale(.1917); transform-origin: 0 0; }
+  .sc6.k3 .flyshot { animation: shotFly 2s var(--ease-io) both; }
+  @keyframes shotFly { 0% { opacity: 1; transform: none; } 100% { opacity: 1; transform: translate(1104px, 90px); } }
+  .rules { position: absolute; left: 1200px; top: 540px; width: 624px; font-size: 17px; color: var(--ink-2); line-height: 1.5; opacity: 0; transition: opacity .5s .6s; }
+  .sc6.k2 .rules { opacity: 1; }
+  .sc6.k3 .rules { opacity: 0; transition-delay: 0s; }
+
+  /* ── Scene 7 ── */
+  .graph { position: absolute; left: 96px; top: 150px; width: 1728px; height: 320px; }
+  .graph .edge { fill: none; stroke: #c9ccd4; stroke-width: 2.5; stroke-dasharray: 1800; stroke-dashoffset: 1800; transition: stroke-dashoffset 1.1s var(--ease-io); }
+  .sc7 .graph .edge { stroke-dashoffset: 0; }
+  .graph .hot { stroke: var(--blue); stroke-width: 3.5; stroke-dasharray: 600; stroke-dashoffset: 600; fill: none; }
+  .sc7.k1 .graph .hot { transition: stroke-dashoffset 2.2s var(--ease-io); stroke-dashoffset: 0; }
+  .node { position: absolute; width: 230px; padding: 18px 20px; border-radius: 16px; background: #fff; border: 1px solid var(--line); text-align: left;
+    box-shadow: 0 12px 28px -22px rgba(15,18,30,.35); transition: border-color .4s, background .4s, color .4s; }
+  .node b { display: block; font-size: 22px; font-weight: 650; }
+  .node small { display: block; font-size: 15px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .node.side-n { opacity: .55; }
+  .sc7.k1 .n-obs { border-color: var(--blue); transition-delay: .1s; }
+  .sc7.k1 .n-plan { border-color: var(--blue); transition-delay: .7s; }
+  .sc7.k1 .n-act { border-color: var(--blue); transition-delay: 1.3s; }
+  .sc7.k1 .n-emit { border-color: var(--blue); background: var(--blue); color: #fff; transition-delay: 1.9s; }
+  .sc7.k1 .n-emit small { color: rgba(255,255,255,.75); transition: color .4s 1.9s; }
+  .action { position: absolute; left: 1368px; top: 520px; width: 456px; font: 17px/1.6 var(--mono); padding: 18px 22px; border-radius: 16px; background: var(--ink); color: #e6e8ee;
+    opacity: 0; transform: translateY(-30px); transition: opacity .5s, transform .9s var(--ease); }
+  .action .k { color: #8f96a8; } .action .s { color: #9fd8b4; } .action b { color: #93b4ff; }
+  .sc7.k2 .action { opacity: 1; transform: none; }
+  .sc7.k3 .action { transform: translate(-500px, 60px) scale(.7); opacity: 0; transition: opacity .6s .5s, transform 1s var(--ease-io); }
+  .sc7 .browser { opacity: 0; transform: translate(-264px, 360px) scale(.48); }
+  .sc7.k2 .browser { opacity: 1; }
+  .sc7.k3 .target8 { animation: press .9s .8s both; }
+  @keyframes press { 0% { transform: none; } 40% { transform: scale(.94); box-shadow: 0 0 0 10px rgba(37,99,235,.25); } 100% { transform: none; box-shadow: 0 0 0 0 rgba(37,99,235,0); } }
+  .loop { position: absolute; left: 1440px; top: 490px; width: 300px; height: 300px; opacity: 0; transition: opacity .6s; }
+  .sc7.k4 .loop { opacity: 1; }
+  .loop .ring { animation: spin 6s linear infinite; transform-origin: 150px 150px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loop text { font: 600 17px "Segoe UI", system-ui, sans-serif; fill: var(--ink); }
+  .sc7.k4 .browser { opacity: 1; }
+
+  /* ── Scene 8 ── */
+  .end { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .end .robot-s { width: 132px; height: 132px; margin: 0 auto 30px; display: block; filter: drop-shadow(0 22px 28px rgba(15,18,30,.25)); }
+  .end h1 { margin: 0; font-size: 96px; font-weight: 700; letter-spacing: -.035em; }
+  .end p { margin: 22px 0 0; font-size: 40px; color: var(--ink-2); letter-spacing: -.01em; }
+  .end p b { color: var(--ink); font-weight: 650; }
+  .end .fine { margin-top: 48px; font-size: 19px; color: var(--muted); }
+  .end > div > * { opacity: 0; transform: translateY(16px); transition: opacity .8s, transform 1s var(--ease); }
+  .sc9 .end > div > * { opacity: 1; transform: none; }
+  .sc9 .end > div > :nth-child(2) { transition-delay: .15s; } .sc9 .end > div > :nth-child(3) { transition-delay: .45s; } .sc9 .end > div > :nth-child(4) { transition-delay: .9s; }
+  .sc9 .eyebrow span:last-child { opacity: 0; }
+
+  /* ── Scene 8: saved logins (background/vault.js, shared/vault-crypto.js) ── */
+  .vrow { position: absolute; left: 96px; top: 170px; width: 1728px; height: 640px; transition: opacity .6s, transform .9s var(--ease); }
+  .sc8.k4 .vrow { opacity: 0; transform: translateY(-30px); }
+  .vn { position: absolute; top: 70px; padding: 20px 22px; border-radius: 18px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 16px 34px -26px rgba(15,18,30,.4); opacity: .28; transition: opacity .6s, border-color .5s, box-shadow .5s; }
+  .vn b { display: block; font-size: 22px; font-weight: 650; }
+  .vn small { display: block; font-size: 15.5px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+  .vn .v { font: 600 28px/1.2 var(--mono); margin: 12px 0 2px; letter-spacing: .02em; color: var(--ink); }
+  .v-pass { left: 0; width: 250px; } .v-kdf { left: 310px; width: 290px; } .v-key { left: 660px; width: 250px; }
+  .v-aes { left: 970px; width: 250px; } .v-disk { left: 1280px; width: 448px; top: 30px; }
+  .v-disk pre { margin: 12px 0 0; font: 14.5px/1.6 var(--mono); color: var(--ink-2); white-space: pre; }
+  .v-disk pre .k { color: var(--muted); } .v-disk pre .s { color: #0f5132; } .v-disk pre .x { color: #9a6700; } .v-disk pre .h { color: var(--ink); font-weight: 700; }
+  .sc8 .v-disk, .sc8.k1 .v-pass, .sc8.k1 .v-kdf, .sc8.k1 .v-key, .sc8.k2 .v-aes { opacity: 1; }
+  .sc8.k1 .v-kdf, .sc8.k2 .v-aes { border-color: rgba(37,99,235,.5); box-shadow: 0 18px 36px -22px rgba(37,99,235,.55); }
+  .v-tag { display: inline-block; margin-top: 12px; font-size: 13.5px; font-weight: 650; padding: 4px 10px; border-radius: 999px; }
+  .v-tag.g { color: var(--green); background: var(--green-soft); } .v-tag.b { color: var(--blue); background: var(--blue-soft); }
+  .varrows { position: absolute; left: 0; top: 0; width: 1728px; height: 640px; pointer-events: none; }
+  .varrows path { fill: none; stroke: #c9ccd4; stroke-width: 2.5; stroke-dasharray: 6 8; }
+  .sc8.k1 .varrows .a1, .sc8.k1 .varrows .a2, .sc8.k2 .varrows .a3, .sc8.k2 .varrows .a4, .sc8.k2 .varrows .a5 { stroke: var(--blue); animation: flow 1s linear infinite; }
+  .pwchip { position: absolute; left: 970px; top: -26px; width: 250px; text-align: center; font: 600 18px var(--mono); color: var(--red);
+    background: var(--red-soft); border-radius: 12px; padding: 10px; opacity: 0; }
+  .sc8.k2 .pwchip { animation: pwIn 1.6s var(--ease-io) .2s both; }
+  @keyframes pwIn { 0% { opacity: 0; transform: translateY(-20px); } 25% { opacity: 1; transform: none; } 75% { opacity: 1; transform: translateY(70px) scale(.9); } 100% { opacity: 0; transform: translateY(90px) scale(.8); } }
+  .mal { position: absolute; left: 1280px; top: 420px; width: 448px; padding: 20px 22px; border-radius: 18px; background: #fff; border: 1.5px dashed rgba(229,72,77,.55);
+    opacity: 0; transform: translateY(16px); transition: opacity .6s, transform .8s var(--ease); }
+  .sc8.k3 .mal { opacity: 1; transform: none; }
+  .mal b { display: block; font-size: 20px; color: #b4232a; }
+  .mal ul { margin: 10px 0 0; padding: 0; list-style: none; font-size: 16.5px; line-height: 1.6; color: var(--ink-2); }
+  .mal li::before { content: "\2715  "; color: var(--red); font-weight: 700; }
+  .ram { position: absolute; left: 660px; top: 380px; width: 520px; padding: 18px 22px; border-radius: 18px; background: var(--ink); color: #e6e8ee;
+    opacity: 0; transform: translateY(16px); transition: opacity .6s .15s, transform .8s var(--ease) .15s; }
+  .sc8.k3 .ram { opacity: 1; transform: none; }
+  .ram b { display: block; font-size: 20px; color: #fff; }
+  .ram small { display: block; font-size: 16px; color: #aab0bf; margin-top: 6px; line-height: 1.45; }
+
+  .vfill { position: absolute; inset: 0; opacity: 0; transition: opacity .6s; pointer-events: none; }
+  .sc8.k4 .vfill { opacity: 1; }
+  .lb { position: absolute; left: 96px; top: 170px; width: 860px; height: 600px; border-radius: 18px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 30px 70px -30px rgba(15,18,30,.25); overflow: hidden; transform: translateY(20px); transition: transform 1s var(--ease); }
+  .sc8.k4 .lb { transform: none; }
+  .lb .chrome { border-radius: 0; }
+  .lb-body { position: absolute; left: 0; right: 0; top: 52px; bottom: 0; display: grid; place-items: center;
+    box-shadow: inset 0 0 0 3px rgba(37,99,235,.7), inset 0 0 40px rgba(37,99,235,.18); }
+  .lform { width: 380px; }
+  .lform .logo { margin: 0 0 18px; }
+  .lform h3 { margin: 0 0 22px; font-size: 28px; font-weight: 650; letter-spacing: -.01em; }
+  .lform label { display: block; font-size: 14px; color: #8a8f9c; margin: 0 0 6px; }
+  .lin { height: 46px; border-radius: 11px; border: 1px solid #e0e0e6; display: flex; align-items: center; padding: 0 14px; font-size: 17px; margin-bottom: 16px; transition: box-shadow .4s; }
+  .lin.pw { letter-spacing: .2em; font-size: 20px; }
+  .sc8.k5 .lin { box-shadow: 0 0 0 3px rgba(37,99,235,.25); }
+  .lform .btn { width: 100%; height: 46px; }
+  .lb .bot { opacity: 1; transform: none; right: 22px; bottom: 22px; width: 64px; height: 64px; }
+  .ask { position: absolute; left: 1020px; top: 200px; width: 520px; padding: 26px; border-radius: 24px; background: #05070c; color: #fff;
+    box-shadow: 0 30px 60px -24px rgba(0,0,0,.5); transform: translateX(30px); opacity: 0; transition: opacity .6s .2s, transform .9s var(--ease) .2s; }
+  .sc8.k4 .ask { opacity: 1; transform: none; }
+  .ask b { display: block; font-size: 22px; }
+  .ask p { margin: 8px 0 18px; color: rgba(255,255,255,.7); font-size: 17px; line-height: 1.45; }
+  .ask .fill { height: 50px; border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 650; font-size: 17px;
+    background: rgba(96,165,250,.12); border: 1px solid rgba(147,197,253,.35); color: #dbeafe; transition: background .3s, box-shadow .3s, transform .3s; }
+  .sc8.k5 .ask .fill { animation: press2 .8s .1s both; background: rgba(96,165,250,.3); box-shadow: 0 0 0 4px rgba(96,165,250,.25); }
+  @keyframes press2 { 40% { transform: scale(.96); } }
+  .ask .row2 { display: flex; gap: 10px; margin-top: 12px; }
+  .ask .row2 span { flex: 1; height: 44px; border-radius: 12px; display: grid; place-items: center; font-weight: 650; font-size: 16px; border: 1px solid rgba(255,255,255,.14); }
+  .ask .row2 span:first-child { border: 0; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0); }
+  .checks { position: absolute; left: 1020px; top: 560px; width: 760px; display: grid; gap: 10px; }
+  .checks div { font-size: 19px; color: var(--ink-2); opacity: 0; transform: translateX(-10px); transition: opacity .4s, transform .6s var(--ease); }
+  .checks div::before { content: "\2713  "; color: var(--green); font-weight: 700; }
+  .sc8.k5 .checks div { opacity: 1; transform: none; }
+  .ltoast { position: absolute; left: 330px; top: 640px; font-size: 15px; font-weight: 600; color: #fff; background: var(--ink); border-radius: 999px; padding: 8px 16px;
+    opacity: 0; transition: opacity .4s 2.2s; }
+  .sc8.k5 .ltoast { opacity: 1; }
+
+  /* ── Controls ── */
+  /* bottom-right, fades away while the mouse is still (shows again on any movement) */
+  .ctrl { position: fixed; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px;
+    border-radius: 999px; background: rgba(255,255,255,.9); border: 1px solid var(--line); backdrop-filter: blur(10px); z-index: 50;
+    box-shadow: 0 10px 30px -18px rgba(15,18,30,.35); opacity: 1; transition: opacity .5s; }
+  body.idle .ctrl:not(:hover) { opacity: 0; }
+  body.idle { cursor: none; }
+  .prog { display: flex; gap: 6px; }
+  .prog button { width: 34px; height: 5px; border-radius: 3px; border: 0; padding: 0; background: #dcdde2; cursor: pointer; position: relative; overflow: hidden; }
+  .prog button i { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform .4s; }
+  .ctrl .b { width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--ink-2); }
+  .ctrl .b:hover { background: #f0f0f2; color: var(--ink); }
+  .ctrl .b.on { color: var(--blue); }
+  .count { font: 600 13px var(--mono); color: var(--muted); min-width: 64px; text-align: center; }
+
+  /* reduced motion: states only, no movement */
+  .reduced .stage *, .reduced .stage *::before, .reduced .stage *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="stage" id="stage">
+
+    <div class="eyebrow"><b id="sceneNo">01</b><span id="sceneTitle"></span></div>
+
+    <!-- Scene 3: local detection -->
+    <section class="layer L3">
+      <div class="device"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Runs on this device · no network calls</div>
+      <div class="p3 src">
+        <div class="col-h">Text from the page</div>
+        <div class="line" style="transition-delay:.05s">Rahul Sharma</div>
+        <div class="line" style="transition-delay:.12s">Phone +91 98765 43210</div>
+        <div class="line" style="transition-delay:.19s">Email rahul.sharma@example.com</div>
+        <div class="line" style="transition-delay:.26s">Aadhaar <span class="aad"></span></div>
+        <div class="line" style="transition-delay:.33s">Username rahul_s92</div>
+        <div class="line" style="transition-delay:.40s">Download statement</div>
+      </div>
+      <svg class="pipe" viewBox="0 0 74 420"><path d="M4 210 H70" stroke="#b9c3d8" stroke-width="2" fill="none"/></svg>
+      <div class="p3 engines">
+        <div class="col-h">PII engine · offscreen document</div>
+        <div class="eng e1"><i>.*</i><div><b>Patterns</b><small>Regex for phones, emails, IDs, cards, keys</small></div></div>
+        <div class="eng e2"><i>✓</i><div><b>Checksums + field context</b><small>Verhoeff, Luhn · nearby labels and input types</small></div></div>
+        <div class="eng e3"><i>NER</i><div><b>DistilBERT-NER</b><small>ONNX model, in the browser · finds names</small></div></div>
+        <div class="eng e4"><i>⚿</i><div><b>Your saved logins</b><small>Usernames and passwords from the vault</small></div></div>
+      </div>
+      <svg class="pipe2" viewBox="0 0 80 420"><path d="M4 210 H76" stroke="#b9c3d8" stroke-width="2" fill="none"/></svg>
+      <div class="p3 out3">
+        <div class="col-h">Found</div>
+        <div class="res"><span class="pii d3"><span class="tag">PERSON</span>Rahul Sharma</span></div>
+        <div class="res">Phone <span class="pii d1"><span class="tag">PHONE</span>+91 98765 43210</span></div>
+        <div class="res">Email <span class="pii d1"><span class="tag">EMAIL</span>rahul.sharma@example.com</span></div>
+        <div class="res">Aadhaar <span class="pii d2"><span class="tag">AADHAAR</span><span class="aad"></span></span><span class="ok">checksum ✓</span></div>
+        <div class="res">Username <span class="pii d4"><span class="tag">USERNAME</span>rahul_s92</span></div>
+        <div class="res">Download statement</div>
+      </div>
+    </section>
+
+    <!-- Scene 6: privacy boundary -->
+    <section class="layer L6">
+      <div class="bound-l">Privacy boundary</div>
+      <svg class="bound" viewBox="0 0 4 700" preserveAspectRatio="none"><line x1="2" y1="0" x2="2" y2="700" stroke="#0b0d12" stroke-width="3" stroke-dasharray="10 10"/></svg>
+      <div class="side l">
+        <h3>Your device</h3>
+        <div class="hint">The real values never cross this line.</div>
+        <div class="vault">
+          <div>Rahul Sharma</div><div>+91 98765 43210</div>
+          <div>rahul.sharma@example.com</div><div class="aad-v"></div>
+          <div>rahul_s92</div><div>Password ••••••</div>
+        </div>
+        <div class="thumb"><div class="t" id="thumbA"></div><div><b>Sanitized screenshot</b><small>Kept on the device for this step</small></div></div>
+      </div>
+      <div class="side r">
+        <h3 style="margin-left:136px">PrivSight backend</h3>
+        <div class="hint" style="margin-left:136px">Sees numbered elements and [REDACTED] text.</div>
+        <div class="server">
+          <div class="srv">WebSocket <small>/ws/task</small></div>
+          <div class="srv">FastAPI + LangGraph <small>one action per message</small></div>
+          <div class="srv dark">LLM <small>plans and picks the action</small></div>
+        </div>
+      </div>
+      <svg class="wire" viewBox="0 0 680 40"><path d="M0 20 H680" stroke="#9aa4ba" stroke-width="2" fill="none" stroke-dasharray="4 8"><animate attributeName="stroke-dashoffset" from="0" to="-24" dur="1s" repeatCount="indefinite"/></path></svg>
+      <div class="wire-l">WebSocket · JSON</div>
+      <div class="packet pk1"><span class="k">"type":</span> <span class="s">"step"</span>,<br><span class="k">"elements":</span> [ { <span class="k">"mark_id":</span> <b>7</b>, <span class="k">"tag":</span> <span class="s">"button"</span>,<br>&nbsp;&nbsp;<span class="k">"text":</span> <span class="s">"Download statement"</span> }, … ],<br><span class="k">"screenshot_available":</span> <b>true</b></div>
+      <div class="packet pk2"><span class="k">"action":</span> { <span class="k">"type":</span> <span class="s">"request_screenshot"</span> }</div>
+      <div class="flyshot" id="thumbB"></div>
+      <div class="rules">Asked for only when the element list is not enough: too few elements, mostly unlabeled ones, or the agent is stuck. At most 6 per task, once per page, and only when vision is enabled.</div>
+    </section>
+
+    <!-- Scene 7: the agent graph -->
+    <section class="layer L7">
+      <svg class="graph" viewBox="0 0 1728 320">
+        <path class="edge" d="M230 63 H350"/>
+        <path class="edge" d="M580 63 H700"/>
+        <path class="edge" d="M930 63 H1050"/>
+        <path class="edge" d="M115 106 C115 190 280 225 350 225"/>
+        <path class="edge" d="M580 225 C690 225 815 200 815 106"/>
+        <path class="edge" d="M115 106 V284 Q115 304 135 304 H1145 Q1165 304 1165 284 V270"/>
+        <path class="edge" d="M1165 180 V106"/>
+        <path class="hot" d="M230 63 H350 M580 63 H700 M930 63 H1050"/>
+      </svg>
+      <div class="node n-obs" style="left:96px;top:170px"><b>Observe</b><small>Reads the new snapshot</small></div>
+      <div class="node n-plan" style="left:446px;top:170px"><b>Planner</b><small>Short to-do list for the task</small></div>
+      <div class="node n-act" style="left:796px;top:170px"><b>Actor</b><small>Picks one action</small></div>
+      <div class="node n-emit" style="left:1146px;top:170px"><b>Emit</b><small>Sends it to the browser</small></div>
+      <div class="node side-n" style="left:446px;top:330px"><b>Reader</b><small>Answers from page text</small></div>
+      <div class="node side-n" style="left:1146px;top:330px"><b>Request vision</b><small>Asks for the screenshot</small></div>
+      <div class="action"><span class="k">"status":</span> <span class="s">"running"</span>,<br><span class="k">"action":</span> {<br>&nbsp;&nbsp;<span class="k">"type":</span> <span class="s">"click"</span>,<br>&nbsp;&nbsp;<span class="k">"target_id":</span> <b>7</b><br>}</div>
+      <svg class="loop" viewBox="0 0 300 300">
+        <g class="ring"><circle cx="150" cy="150" r="118" fill="none" stroke="#c9ccd4" stroke-width="2" stroke-dasharray="4 10"/><circle cx="150" cy="32" r="8" fill="#2563eb"/></g>
+        <text x="150" y="122" text-anchor="middle">Observe</text>
+        <text x="150" y="156" text-anchor="middle">Think</text>
+        <text x="150" y="190" text-anchor="middle">Act</text>
+      </svg>
+    </section>
+
+    <!-- Scene 8: saved logins -->
+    <section class="layer L8">
+      <div class="vrow">
+        <svg class="varrows" viewBox="0 0 1728 640">
+          <path class="a1" d="M250 150 H310"/><path class="a2" d="M600 150 H660"/><path class="a3" d="M910 150 H970"/>
+          <path class="a4" d="M1220 150 H1280"/><path class="a5" d="M785 270 C785 330 1095 330 1095 270"/>
+        </svg>
+        <div class="vn v-pass"><b>Your passphrase</b><div class="v">••••••••••</div><small>Typed once in PrivSight's own unlock window.</small><span class="v-tag g">Never stored</span></div>
+        <div class="vn v-kdf"><b>PBKDF2-SHA256</b><div class="v" id="kdfCount">0</div><small>rounds, with a random 16-byte salt. Slow on purpose.</small></div>
+        <div class="vn v-key"><b>256-bit key</b><div class="v">&#x1F511;</div><small>Can't be exported. Opens the vault.</small><span class="v-tag b">Memory only</span></div>
+        <div class="pwchip">password</div>
+        <div class="vn v-aes"><b>AES-GCM-256</b><div class="v">&#x1F512;</div><small>Fresh IV each time. Sealed to its record and site.</small></div>
+        <div class="vn v-disk"><b>On disk · chrome.storage.local</b>
+<pre><span class="h">privsightVault</span>
+{ <span class="k">kdf:</span> <span class="s">PBKDF2 · SHA-256</span>,
+  <span class="k">iterations:</span> <span class="x">600000</span>,
+  <span class="k">salt:</span> <span class="s">"Zk3qT9…"</span>, <span class="k">check:</span> {…} }
+<span class="h">privsightCredentials</span>
+[{ <span class="k">origin:</span> <span class="s">"https://novabank.example"</span>,
+   <span class="k">username:</span> <span class="s">"rahul_s92"</span>,
+   <span class="k">secret:</span> { <span class="k">iv:</span> <span class="s">"q3VxN0…"</span>,
+             <span class="k">data:</span> <span class="s">"8fK2pL9w…"</span> } }]</pre></div>
+        <div class="ram"><b>The unlocked key</b><small>Kept in session storage: memory only, trusted extension contexts only. Locks after 15 idle minutes, on “Lock now”, and when Chrome closes. Wrong passphrases are slowed down.</small></div>
+        <div class="mal"><b>Malware copies the profile</b><ul><li>No passphrase: it was never saved</li><li>No key: it never touched the disk</li><li>Each guess costs 600,000 SHA-256 rounds</li></ul></div>
+      </div>
+      <div class="vfill">
+        <div class="lb">
+          <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url">novabank.example/login</div></div>
+          <div class="lb-body">
+            <div class="lform">
+              <div class="logo"><i></i>Nova Bank</div>
+              <h3>Sign in</h3>
+              <label>Username</label><div class="lin" id="lu"></div>
+              <label>Password</label><div class="lin pw" id="lp"></div>
+              <span class="btn dark">Sign in</span>
+            </div>
+            <div class="bot"><svg class="robot-s" viewBox="0 0 100 100"><use href="#robot-eyes"/></svg></div>
+            <div class="ltoast">&#x2713; Filled. Press Sign in when ready</div>
+          </div>
+        </div>
+        <div class="ask"><b>Your input is needed</b><p>This page needs your login. Enter it on the page, then sign in. PrivSight resumes after you submit.</p>
+          <div class="fill"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3"/><path d="M16 7l3 3"/><path d="M14 9l2 2"/></svg>Fill my saved login</div>
+          <div class="row2"><span>OK</span><span>Stop</span></div></div>
+        <div class="checks">
+          <div>Only on a real click · nothing fills by itself, nothing auto-submits</div>
+          <div>Top frame, exact site: https://novabank.example</div>
+          <div>One password decrypted, only while the vault is unlocked</div>
+          <div>Never sent to the AI · the field reaches it as value: null</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scene 9 -->
+    <section class="layer L9">
+      <div class="end"><div>
+        <svg class="robot-s" viewBox="0 0 100 100"><use href="#robot"/></svg>
+        <h1>PrivSight</h1>
+        <p><b>Intelligence in the cloud.</b> Privacy on your device.</p>
+        <div class="fine">Detection runs locally and is best-effort. Review mode lets you check what the agent may see.</div>
+      </div></div>
+    </section>
+
+    <!-- Shared browser -->
+    <div class="browser" id="browser">
+      <div class="chrome">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <div class="url"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>novabank.example/profile</div>
+        <div class="ext"><svg width="26" height="26" viewBox="0 0 100 100"><use href="#robot"/></svg></div>
+      </div>
+      <div class="page-wrap">
+        <div id="live"></div>
+        <div class="scanline"></div>
+        <div class="aurora"></div>
+        <div class="flash"></div>
+        <div class="dock">
+          <div class="dock-head"><svg class="robot-s" viewBox="0 0 100 100"><use href="#robot"/></svg>PrivSight</div>
+          <div class="dock-mid"><small>Good afternoon</small><div>How can I help<br>you today?</div></div>
+          <div class="dock-in"><span class="ph">Ask anything…</span><span class="typed"></span><span class="caret"></span></div>
+        </div>
+        <div class="bot"><svg class="robot-s" viewBox="0 0 100 100"><use href="#robot-eyes"/></svg></div>
+        <div class="bot-label">Observing this tab</div>
+      </div>
+    </div>
+
+    <div class="shot" id="shot"></div>
+    <div class="live-tag"><span class="n">Live page</span><span class="g">✓ Live page restored</span></div>
+    <div class="shot-tag">Sanitized screenshot · stays on the device</div>
+    <div class="steps5 L5 layer" style="inset:auto;left:96px;top:104px">
+    </div>
+
+    <div class="cmp" id="cmp"></div>
+
+    <div class="domhead">sanitized_dom · what the agent receives</div>
+    <div class="domlist" id="domlist"></div>
+
+    <div class="caption" id="caption"><div class="swap"><h2 id="capH"></h2><p id="capP"></p></div></div>
+  </div>
+</div>
+
+<button class="menu-tab" id="menuTab" title="Presentations (S)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Presentations</button>
+
+<aside class="side-menu" id="sideMenu" aria-label="Presentations">
+  <header><b>Presentations</b><button id="menuClose" title="Close (S)" aria-label="Close">&#x2715;</button></header>
+  <ul class="feat" id="featList"></ul>
+  <footer>Each feature is its own presentation with its own scenes. ← → step through it; it stops at its end. Press S to show or hide this list.</footer>
+</aside>
+
+<div class="ctrl" id="ctrl">
+  <button class="b" id="bMenu" title="Presentations (S)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+  <div class="prog" id="prog"></div>
+  <span class="count" id="count"></span>
+  <button class="b" id="bPrev" title="Previous (←)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <button class="b" id="bPlay" title="Play / pause (P)"><svg id="icoPlay" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l12-7z"/></svg></button>
+  <button class="b" id="bNext" title="Next (→ / Space)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
+  <button class="b" id="bScene" title="Restart scene (R)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5"/></svg></button>
+  <button class="b" id="bAll" title="Restart presentation (Shift+R)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 5v14M19 5l-9 7 9 7z"/></svg></button>
+  <button class="b" id="bMotion" title="Reduced motion (M)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/></svg></button>
+  <button class="b" id="bFull" title="Fullscreen (F)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<!-- Shared SVG symbols -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="rg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe0ff"/></linearGradient>
+    <symbol id="robot" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="46" fill="url(#rg)" stroke="#d6e2fb" stroke-width="2"/>
+      <rect x="20" y="33" width="60" height="36" rx="18" fill="#0b1220"/>
+      <rect x="35" y="43" width="9" height="16" rx="4.5" fill="#8fd3ff"/><rect x="56" y="43" width="9" height="16" rx="4.5" fill="#8fd3ff"/>
+    </symbol>
+    <symbol id="robot-eyes" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="46" fill="url(#rg)" stroke="#d6e2fb" stroke-width="2"/>
+      <rect x="20" y="33" width="60" height="36" rx="18" fill="#0b1220"/>
+      <g class="eyes"><rect x="35" y="43" width="9" height="16" rx="4.5" fill="#8fd3ff"/><rect x="56" y="43" width="9" height="16" rx="4.5" fill="#8fd3ff"/></g>
+    </symbol>
+  </defs>
+</svg>
+
+<script>
+(() => {
+  'use strict';
+
+  // ── Fictional data. The Aadhaar-like number gets a real Verhoeff check digit. ──
+  const verhoeff = (() => {
+    const d = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
+    const p = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+    const inv = [0,4,3,2,1,5,6,7,8,9];
+    return (num) => { let c = 0; [...num].reverse().forEach((ch, i) => { c = d[c][p[(i + 1) % 8][+ch]]; }); return inv[c]; };
+  })();
+  const base = '23456789012';
+  const AADHAAR = (base + verhoeff(base)).replace(/(\d{4})(?=\d)/g, '$1 ');
+  document.querySelectorAll('.aad').forEach((el) => { el.textContent = AADHAAR; });
+  document.querySelectorAll('.aad-v').forEach((el) => { el.textContent = AADHAAR; });
+
+  // ── Seeded QR-like pattern and a simple portrait ──
+  function qrSVG() {
+    const N = 25; let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    let r = '';
+    const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#111"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#111"/>`;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const inF = (x < 8 && y < 8) || (x > N - 9 && y < 8) || (x < 8 && y > N - 9);
+      if (!inF && rnd() > .52) r += `<rect x="${x}" y="${y}" width="1" height="1" fill="#111"/>`;
+    }
+    return `<svg viewBox="-1 -1 27 27" shape-rendering="crispEdges"><rect x="-1" y="-1" width="27" height="27" fill="#fff"/>${r}${finder(0, 0)}${finder(N - 7, 0)}${finder(0, N - 7)}</svg>`;
+  }
+  const QR = qrSVG();
+  const FACE = `<svg viewBox="0 0 92 92"><rect width="92" height="92" fill="#e9edf3"/>
+    <path d="M10 92c3-20 18-28 36-28s33 8 36 28z" fill="#3b4a63"/>
+    <rect x="39" y="52" width="14" height="14" rx="5" fill="#d9a77f"/>
+    <ellipse cx="46" cy="40" rx="17" ry="20" fill="#e2b38c"/>
+    <path d="M28 38c-1-14 8-22 19-22 12 0 19 8 18 21-3-7-9-10-18-10-9 0-15 3-19 11z" fill="#2b2420"/>
+    <circle cx="39.5" cy="42" r="1.8" fill="#2b2420"/><circle cx="52.5" cy="42" r="1.8" fill="#2b2420"/>
+    <path d="M41 51c3 2 7 2 10 0" stroke="#a5694a" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`;
+
+  // PII spans: [id, original, type]
+  const PII = {
+    name: ['Rahul Sharma', 'PERSON'], phone: ['+91 98765 43210', 'PHONE'], email: ['rahul.sharma@example.com', 'EMAIL'],
+    aad: [AADHAAR, 'AADHAAR'], user: ['rahul_s92', 'USERNAME'],
+  };
+  const pii = (k, redacted) => `<span class="pii${redacted ? ' red' : ''}" data-k="${k}"><span class="tag">${PII[k][1]}</span><span class="v">${redacted ? '[REDACTED]' : PII[k][0]}</span></span>`;
+  const mk = (n, html, cls = '', tag = 'span') => `<${tag} class="mk ${cls}" data-mark="${n}"><span class="badge">${n}</span>${html}</${tag}>`;
+
+  /** The fictional page. opts: { redacted, blankPw, faceMask, qrMask } */
+  function pageHTML(o = {}) {
+    return `<div class="page">
+      <div class="nav">
+        <div class="logo"><i></i>Nova Bank</div>
+        ${mk(0, '<a>Accounts</a>')}${mk(1, '<a>Payments</a>')}${mk(2, '<a>Cards</a>')}${mk(3, '<a>Support</a>')}
+        ${mk(4, '<span class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search transactions</span>', '', 'span')}
+        ${mk(5, '<span class="menu-btn">Settings ▾</span>')}
+      </div>
+      <div class="grid">
+        <div class="pcard">
+          <h4>Profile</h4>
+          <div class="who"><div class="photo">${FACE}<span class="mask"></span></div>
+            <div><b>${pii('name', o.redacted)}</b><small>Premium account</small></div></div>
+          <div class="rows">
+            <div class="row"><span>Phone</span><span>${pii('phone', o.redacted)}</span></div>
+            <div class="row"><span>Email</span><span>${pii('email', o.redacted)}</span></div>
+            <div class="row"><span>Aadhaar</span><span>${pii('aad', o.redacted)}</span></div>
+            <div class="row"><span>Username</span><span>${pii('user', o.redacted)}</span></div>
+          </div>
+          <div style="margin-top:22px">${mk(6, '<span class="btn">Update profile</span>')}</div>
+        </div>
+        <div class="stack">
+          <div class="pcard"><h4>Latest statement</h4>
+            <div class="big">November 2026</div><div class="sub">Account ending 4821 · 30 transactions</div>
+            ${mk(7, '<span class="btn dark">Download statement</span>', 'target8')}
+          </div>
+          <div class="pcard"><h4>Security</h4>
+            <div class="sub" style="margin:0">Current password</div>
+            ${mk(8, `<div class="field"><span class="pw" ${o.blankPw ? 'style="opacity:0"' : ''}>••••••••••</span></div>`, '', 'div')}
+            ${mk(9, '<span class="btn">Change password</span>')}
+          </div>
+        </div>
+        <div class="pcard qr-card"><h4>Scan to pay</h4><div class="qr">${QR}<span class="mask"></span></div><small>UPI · Nova Bank</small></div>
+      </div>
+    </div>`;
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage');
+  const browser = $('browser');
+  $('live').innerHTML = pageHTML();
+  $('shot').innerHTML = pageHTML({ redacted: true, blankPw: true });  // what captureVisibleTab gets
+  $('shot').querySelector('.page').classList.add('show-marks');
+  $('thumbA').innerHTML = pageHTML({ redacted: true, blankPw: true });
+  $('thumbB').innerHTML = pageHTML({ redacted: true, blankPw: true });
+  ['thumbA', 'thumbB'].forEach((id) => $(id).querySelectorAll('.photo, .qr').forEach((m) => m.classList.add('on')));
+  const livePage = $('live').querySelector('.page');
+  $('cmp').innerHTML = '<div class="r"><span></span><span>On the page</span><span>What the agent reads</span></div>'
+    + [['Name', 'Rahul Sharma'], ['Phone', '+91 98765 43210'], ['Email', 'rahul.sharma@example.com'], ['Aadhaar', AADHAAR], ['Username', 'rahul_s92']]
+      .map(([l, v]) => `<div class="r"><span class="lab">${l}</span><span class="was">${v}</span><span class="now">[REDACTED]</span></div>`).join('')
+    + [['Label', 'Phone'], ['Button', 'Download statement']]
+      .map(([l, v]) => `<div class="r"><span class="lab">${l}</span><span class="keep">${v}</span><span class="keep">${v}</span></div>`).join('');
+
+  // sanitized_dom cards (field names as sent by content/agent.js; value is always null)
+  const DOM = [
+    [0, `<span class="k">tag</span> <span class="s">"a"</span>  <span class="k">role</span> <span class="s">"link"</span>  <span class="k">text</span> <span class="s">"Accounts"</span>`],
+    [4, `<span class="k">tag</span> <span class="s">"input"</span>  <span class="k">input_type</span> <span class="s">"search"</span>  <span class="k">placeholder</span> <span class="s">"Search transactions"</span>`],
+    [5, `<span class="k">tag</span> <span class="s">"button"</span>  <span class="k">text</span> <span class="s">"Settings"</span>`],
+    [6, `<span class="k">tag</span> <span class="s">"button"</span>  <span class="k">text</span> <span class="s">"Update profile"</span>`],
+    [7, `<span class="k">tag</span> <span class="s">"button"</span>  <span class="k">text</span> <span class="s">"Download statement"</span>`],
+    [8, `<span class="k">tag</span> <span class="s">"input"</span>  <span class="k">input_type</span> <span class="s">"password"</span>  <span class="k">value</span> <span class="nl">null</span>`],
+  ];
+  $('domlist').innerHTML = DOM.map(([n, t], i) => `<div class="el" style="transition-delay:${0.25 + i * 0.09}s"><span class="n">${n}</span>${t}</div>`).join('');
+  $('domlist').classList.add('L2');
+
+  // Scene 5 progress chips (the real order inside capturePage)
+  document.querySelector('.steps5').innerHTML = ['Values masked, overlay hidden', 'captureVisibleTab', 'Live page restored', 'Faces blacked out', 'QR codes covered']
+    .map((t, i) => `<span class="chip c${i}">${t}</span>`).join('');
+
+  // ── Effects ──
+  const reduced = () => document.body.classList.contains('reduced');
+  const timers = new Set();
+  const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
+  const clearTimers = () => { timers.forEach(clearTimeout); timers.clear(); };
+
+  /** Characters dissolve into the placeholder (or back). */
+  function scramble(el, to, ms = 900) {
+    if (el.dataset.now === to) return;
+    el.dataset.now = to;
+    if (reduced()) { el.textContent = to; return; }
+    const from = el.textContent; const glyphs = '▓▒░#%&*+=?/<>';
+    const t0 = performance.now(); const len = Math.max(from.length, to.length);
+    const tick = (t) => {
+      if (el.dataset.now !== to) return;
+      const k = Math.min(1, (t - t0) / ms);
+      let out = '';
+      const n = Math.round(from.length + (to.length - from.length) * k);
+      for (let i = 0; i < n; i++) {
+        const done = i / len < k * 1.15 - .15;
+        out += done ? (to[i] || '') : (k < .2 && from[i] ? from[i] : glyphs[(i * 7 + Math.floor(t / 40)) % glyphs.length]);
+      }
+      el.textContent = k >= 1 ? to : out;
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  function setRedacted(on) {
+    livePage.querySelectorAll('.pii').forEach((p) => {
+      p.classList.toggle('red', on);
+      scramble(p.querySelector('.v'), on ? '[REDACTED]' : PII[p.dataset.k][0]);
+    });
+  }
+  function typeTask(animate) {
+    const text = 'Download my latest statement';
+    const out = browser.querySelector('.typed'); const ph = browser.querySelector('.ph');
+    ph.style.display = 'none';
+    if (!animate || reduced()) { out.textContent = text; return; }
+    out.textContent = '';
+    [...text].forEach((ch, i) => later(() => { out.textContent += ch; }, 250 + i * 55));
+  }
+  function resetTyping() { browser.querySelector('.typed').textContent = ''; browser.querySelector('.ph').style.display = ''; }
+
+  // ── Scenes ──
+  // h/p: caption · d: autoplay duration (ms)
+  const SCENES = [
+    { title: 'The browser and the agent', steps: [
+      { h: 'A normal page, full of personal data.', p: 'Fictional profile: name, phone, email, an Aadhaar-like ID, a username, a password field, a photo and a QR code.', d: 2600 },
+      { h: 'PrivSight lives beside the page.', p: 'The side panel opens on any tab.', d: 2000 },
+      { h: 'You give it a task.', p: '“Download my latest statement.”', d: 2600 },
+      { h: 'It shrinks to the robot and starts observing.', p: 'The service worker opens a WebSocket session with the backend and runs the loop: observe, think, act.', d: 3000 },
+    ] },
+    { title: 'Reading the page', steps: [
+      { h: 'First, it looks at what is on screen.', p: 'Only elements inside the visible viewport.', d: 2800 },
+      { h: 'Every interactive element gets a number.', p: 'Links, buttons, inputs and menus are marked 0, 1, 2 … The agent can only refer to these numbers.', d: 2800 },
+      { h: 'The page becomes a short, structured list.', p: 'No raw HTML. Values typed into fields are never sent: value is always null.', d: 3400 },
+    ] },
+    { title: 'Finding personal data, locally', steps: [
+      { h: 'The page text goes through a local PII engine.', p: 'It runs in an offscreen document inside the extension, shared by every tab.', d: 2600 },
+      { h: 'Patterns catch structured data.', p: 'Phone numbers and email addresses.', d: 2200 },
+      { h: 'Checksums and context confirm IDs.', p: 'The Aadhaar-like number passes the Verhoeff check, and sits next to its label.', d: 2400 },
+      { h: 'A small NER model finds names.', p: 'DistilBERT-NER, run on the device with ONNX. No text leaves the browser for this.', d: 2400 },
+      { h: 'Your own saved logins are matched too.', p: 'Usernames and passwords from your PrivSight vault.', d: 2400 },
+    ] },
+    { title: 'Redacting the live page', steps: [
+      { h: 'The findings are marked on the page.', p: '', d: 2200 },
+      { h: 'Values are swapped for [REDACTED], in place.', p: 'Labels, buttons and layout stay, so the agent still understands the page. Review mode uses stable tokens like [EMAIL_1] instead.', d: 3000 },
+      { h: 'Same page, without the private parts.', p: 'Every change goes into an undo list, so the page can be restored right after the capture.', d: 3200 },
+    ] },
+    { title: 'Taking a safe screenshot', steps: [
+      { h: 'Get ready for the picture.', p: 'Form values are masked, and PrivSight’s own outline and robot are hidden for a few milliseconds.', d: 2400 },
+      { h: 'Capture.', p: 'The visible tab is captured while the page is still redacted, numbered badges included.', d: 2800 },
+      { h: 'The live page is put back immediately.', p: 'Badges removed, every redaction undone. You never lose your page.', d: 2400 },
+      { h: 'Faces are blacked out in the image.', p: 'YuNet face detector (ONNX), on the device.', d: 2200 },
+      { h: 'QR codes are covered too.', p: 'Found with jsQR and painted over before the image is kept.', d: 2200 },
+    ] },
+    { title: 'The privacy boundary', steps: [
+      { h: 'Two sides.', p: 'Your device holds the real values. The backend only gets what crosses this line.', d: 2400 },
+      { h: 'Each step sends the sanitized element list.', p: 'Plus a flag that a screenshot exists — not the screenshot.', d: 3000 },
+      { h: 'The screenshot is sent only on request.', p: '', d: 3000 },
+      { h: 'Then the sanitized image crosses — once.', p: 'Faces and QR codes covered, private text already [REDACTED].', d: 2600 },
+    ] },
+    { title: 'Thinking and acting', steps: [
+      { h: 'A LangGraph agent decides.', p: 'One graph run per message from the browser.', d: 2400 },
+      { h: 'Observe → plan → pick one action.', p: '', d: 2800 },
+      { h: 'The answer is a structured action.', p: 'It points at a numbered element, never at raw page code.', d: 2400 },
+      { h: 'The extension clicks element 7.', p: 'The action runs locally, on the element it marked.', d: 2600 },
+      { h: 'Then it looks again, and repeats.', p: 'Until the task is complete or it needs you.', d: 2800 },
+    ] },
+    { title: 'Saved logins, encrypted', steps: [
+      { h: 'Saved passwords are encrypted before they touch the disk.', p: 'This is everything chrome.storage.local holds. The username is readable; the password is not.', d: 3000 },
+      { h: 'Your passphrase is hashed into a key — and never stored.', p: 'PBKDF2-SHA256, 600,000 rounds with a random salt. Slow on purpose, so every guess is expensive.', d: 3000 },
+      { h: 'Each password is sealed with AES-GCM, to its own site.', p: 'Encrypted, not hashed: PrivSight has to type it back in. Copied onto another site, it fails to open.', d: 3000 },
+      { h: 'A stolen copy of the files is useless.', p: '', d: 3000 },
+      { h: 'When the agent needs your login, it asks.', p: 'No automatic filling. No auto-submit.', d: 2600 },
+      { h: 'One click fills it. You press Sign in.', p: '', d: 3400 },
+    ] },
+    { title: '', steps: [{ h: '', p: '', d: 5000 }] },
+  ];
+
+  /** Per-step state that CSS alone can't draw (text changes). Runs for the step being shown. */
+  function countTo(el, to, ms) {
+    if (reduced()) { el.textContent = to.toLocaleString('en-US'); return; }
+    const t0 = performance.now();
+    const tick = (t) => { const f = Math.min(1, (t - t0) / ms); el.textContent = Math.round(to * (1 - Math.pow(1 - f, 3))).toLocaleString('en-US'); if (f < 1 && el.dataset.run === '1') requestAnimationFrame(tick); };
+    el.dataset.run = '1'; requestAnimationFrame(tick);
+  }
+  /** Scene 8: PBKDF2 round counter and the click-to-fill typing. */
+  function vaultState(s, k, animate) {
+    const c = $('kdfCount');
+    if (s === 7 && k === 1 && animate) countTo(c, 600000, 1800);
+    else { c.dataset.run = '0'; c.textContent = s === 7 && k >= 1 ? '600,000' : '0'; }
+    const lu = $('lu'), lp = $('lp');
+    lu.textContent = ''; lp.textContent = '';
+    if (s === 7 && k >= 5) {
+      const user = 'rahul_s92', dots = '••••••••••';
+      if (!animate || reduced()) { lu.textContent = user; lp.textContent = dots; return; }
+      [...user].forEach((ch, i) => later(() => { lu.textContent += ch; }, 900 + i * 45));
+      [...dots].forEach((ch, i) => later(() => { lp.textContent += ch; }, 1400 + i * 45));
+    }
+  }
+
+  function applyState(s, k, animate) {
+    clearTimers();
+    vaultState(s, k, animate);
+    // Typed task: visible from scene 1 step 2 onward
+    if (s === 0 && k >= 2) typeTask(animate && k === 2); else resetTyping();
+    // Live page redacted: scene 4 from step 1, and scene 5 until the page is restored (step 2)
+    setRedacted((s === 3 && k >= 1) || (s === 4 && k < 2));
+    // Marks on the live page: scene 2 step 1+, and scene 5 during capture
+    livePage.classList.toggle('show-marks', (s === 1 && k >= 1) || (s === 4 && k < 2) || (s === 6 && k >= 2));
+    livePage.classList.toggle('hl', s === 3 && k === 0);
+    // Screenshot masks
+    $('shot').querySelector('.photo').classList.toggle('on', s === 4 && k >= 3);
+    $('shot').querySelector('.qr').classList.toggle('on', s === 4 && k >= 4);
+    // Scene 3: findings light up with their engine
+    document.querySelectorAll('.out3 .pii').forEach((p) => {
+      const step = +p.className.match(/d(\d)/)[1];
+      p.classList.toggle('on', s === 2 && k >= step);
+    });
+  }
+
+  // ── Player ──
+  // Two presentations share the scenes above. Scene indexes into SCENES:
+  // 0–6 capture and redaction, 7 saved logins, 8 closing.
+  const DECKS = [
+    { id: 'redaction', title: 'Private browsing agent', sub: 'Inspection, on-device detection, redaction, safe screenshots, the privacy boundary and the agent loop', scenes: [0, 1, 2, 3, 4, 5, 6, 8] },
+    { id: 'passwords', title: 'Password filling', sub: 'Encrypted vault, hashed passphrase, and click-to-fill when the agent needs your login', scenes: [7, 8] },
+  ];
+  let deck = 0, pos = 0, scene = 0, step = 0, playing = false, playTimer = 0;
+  const order = () => DECKS[deck].scenes;
+  const deckSteps = () => order().reduce((n, i) => n + SCENES[i].steps.length, 0);
+  const deckIndex = () => order().slice(0, pos).reduce((n, i) => n + SCENES[i].steps.length, 0) + step;
+
+  const prog = $('prog');
+  function renderProg() {
+    prog.innerHTML = order().map((_, n) => `<button title="Scene ${n + 1}" data-n="${n}"><i></i></button>`).join('');
+  }
+  prog.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) goPos(+b.dataset.n, 0); });
+
+  // ── Sidebar: pick a presentation ──
+  function renderMenu() {
+    $('featList').innerHTML = DECKS.map((d, n) => `<li><button class="${n === deck ? 'on' : ''}" data-d="${n}"><span class="no">${String(n + 1).padStart(2, '0')}</span><span class="t">${d.title}<span class="d">${d.sub}</span></span></button></li>`).join('');
+  }
+  function setDeck(n) {
+    deck = Math.max(0, Math.min(DECKS.length - 1, n));
+    renderMenu();
+    renderProg();
+    setPlaying(false);
+    goPos(0, 0, false);
+    replay();
+  }
+  $('featList').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDeck(+b.dataset.d); });
+  const toggleMenu = (on) => { document.body.classList.toggle('menu', on ?? !document.body.classList.contains('menu')); setTimeout(fit, 480); fit(); };
+  $('bMenu').onclick = () => toggleMenu();
+  $('menuTab').onclick = () => toggleMenu(true);
+  $('menuClose').onclick = () => toggleMenu(false);
+
+  function render(animate = true) {
+    const classes = [`sc${scene + 1}`];
+    for (let i = 0; i <= step; i++) classes.push(`k${i}`);
+    stage.className = `stage ${classes.join(' ')}`;
+    const sc = SCENES[scene]; const st = sc.steps[step];
+    const last = pos === order().length - 1 && !sc.title;   // the closing slide has no number
+    $('sceneNo').textContent = last ? '' : String(pos + 1).padStart(2, '0');
+    $('sceneTitle').textContent = sc.title;
+    const cap = $('caption');
+    cap.classList.add('out');
+    setTimeout(() => { $('capH').textContent = st.h; $('capP').textContent = st.p; cap.classList.remove('out'); }, reduced() ? 0 : 180);
+    applyState(scene, step, animate);
+    [...prog.children].forEach((b, n) => {
+      const f = n < pos ? 1 : n > pos ? 0 : (step + 1) / sc.steps.length;
+      b.firstChild.style.transform = `scaleX(${f})`;
+    });
+    $('count').textContent = `${deckIndex() + 1} / ${deckSteps()}`;
+    if (playing) schedule();
+  }
+
+  // Restart CSS animations for a fresh entry (back then forward replays them)
+  function replay() { stage.querySelectorAll('*').forEach((el) => { if (el.getAnimations) el.getAnimations().forEach((a) => { if (a instanceof CSSAnimation && a.animationName !== 'blink' && a.animationName !== 'look' && a.animationName !== 'flow' && a.animationName !== 'spin') { a.cancel(); a.play(); } }); }); }
+
+  /** Position n in the current deck, step k. */
+  function goPos(n, k, animate = true) {
+    pos = Math.max(0, Math.min(order().length - 1, n));
+    const s = order()[pos];
+    const sceneChanged = s !== scene;
+    scene = s;
+    step = Math.max(0, Math.min(SCENES[scene].steps.length - 1, k));
+    if (sceneChanged) { stage.className = 'stage'; void stage.offsetWidth; }
+    render(animate);
+  }
+  function next() {
+    if (step < SCENES[scene].steps.length - 1) goPos(pos, step + 1);
+    else if (pos < order().length - 1) goPos(pos + 1, 0);
+    else setPlaying(false);
+  }
+  function prev() {
+    if (step > 0) goPos(pos, step - 1, false);
+    else if (pos > 0) goPos(pos - 1, SCENES[order()[pos - 1]].steps.length - 1, false);
+  }
+  function schedule() {
+    clearTimeout(playTimer);
+    const d = SCENES[scene].steps[step].d || 2500;
+    playTimer = setTimeout(() => { if (playing) next(); }, reduced() ? Math.min(d, 2000) : d);
+  }
+  function setPlaying(on) {
+    playing = on; clearTimeout(playTimer);
+    $('icoPlay').innerHTML = on ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M7 5v14l12-7z"/>';
+    if (on) schedule();
+  }
+  function restartScene() { goPos(pos, 0); replay(); }
+  function restartAll() { setPlaying(false); goPos(0, 0); replay(); }
+  function toggleMotion() { document.body.classList.toggle('reduced'); $('bMotion').classList.toggle('on', reduced()); }
+  function fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); }
+
+  $('bNext').onclick = () => next();
+  $('bPrev').onclick = () => prev();
+  $('bPlay').onclick = () => setPlaying(!playing);
+  $('bScene').onclick = restartScene;
+  $('bAll').onclick = restartAll;
+  $('bMotion').onclick = toggleMotion;
+  $('bFull').onclick = fullscreen;
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const key = e.key;
+    if (key === 'ArrowRight' || key === ' ' || key === 'PageDown') { e.preventDefault(); next(); }
+    else if (key === 'ArrowLeft' || key === 'PageUp') { e.preventDefault(); prev(); }
+    else if (key === 'p' || key === 'P') setPlaying(!playing);
+    else if (key === 'R') restartAll();
+    else if (key === 'r') restartScene();
+    else if (key === 'f' || key === 'F') fullscreen();
+    else if (key === 'm' || key === 'M') toggleMotion();
+    else if (key === 's' || key === 'S') toggleMenu();
+    else if (key === 'Escape') toggleMenu(false);
+    else if (/^[1-9]$/.test(key)) goPos(+key - 1, 0);
+  });
+
+  // Scale the 1920×1080 stage to the window
+  function fit() {
+    const w = innerWidth - (document.body.classList.contains('menu') ? 320 : 0);
+    const k = Math.min(w / 1920, innerHeight / 1080);
+    stage.style.transform = `translate(-50%, -50%) scale(${k})`;
+    stage.style.transformOrigin = '50% 50%';
+  }
+  addEventListener('resize', fit);
+  fit();
+
+  // Controls hide after 2.5 s without mouse movement
+  let idleTimer = 0;
+  const wake = () => { document.body.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => document.body.classList.add('idle'), 2500); };
+  addEventListener('mousemove', wake);
+  wake();
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) toggleMotion();
+  const q = new URLSearchParams(location.search);
+  // ?deck=passwords (or redaction) opens that presentation; ?scene=N&step=K jumps inside it
+  deck = Math.max(0, DECKS.findIndex((d) => d.id === q.get('deck')));
+  renderMenu(); renderProg();
+  // Sidebar starts open so the two presentations are visible; ?menu=0 starts with it closed
+  if (q.get('menu') !== '0') { document.body.classList.add('menu'); fit(); }
+  if (q.has('scene')) goPos(+q.get('scene') - 1, +(q.get('step') || 0), false);
+  else goPos(0, 0, false);
+  if (q.has('autoplay')) setPlaying(true);
+})();
+</script>
+</body>
+</html>

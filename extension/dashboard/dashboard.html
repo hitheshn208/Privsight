@@ -3,11 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PrivSight — Analytics Dashboard</title>
+  <title>PrivSight — Dashboard</title>
   <meta name="description" content="PrivSight privacy analytics: what was redacted, where, and when — computed locally from your session history." />
   <link rel="stylesheet" href="dashboard.css" />
+  <link rel="stylesheet" href="hub.css" />
 </head>
 <body>
+
+  <!-- Sidebar navigation (dashboard/hub.js) -->
+  <aside class="hub-side" aria-label="PrivSight">
+    <div class="hub-side__brand">
+      <img src="../icons/icon128.png" alt="" />
+      <span>PrivSight</span>
+    </div>
+    <nav class="hub-nav" role="tablist" aria-label="Dashboard sections">
+      <a class="hub-tab" role="tab" href="#overview" data-tab="overview">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+        <span>Overview</span></a>
+      <a class="hub-tab" role="tab" href="#tasks" data-tab="tasks">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>
+        <span>Tasks</span><i class="hub-dot" id="hub-tab-dot" hidden></i></a>
+      <a class="hub-tab" role="tab" href="#logins" data-tab="logins">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
+        <span>Saved logins</span></a>
+      <a class="hub-tab" role="tab" href="#memory" data-tab="memory">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.6 2.4 4.8.8.8 1.1 1.6 1.1 2.7V18h5v-1.5c0-1.1.3-1.9 1.1-2.7C16.8 12.6 18 11.2 18 9a6 6 0 0 0-6-6z"/><path d="M10 21h4"/></svg>
+        <span>Memory</span></a>
+    </nav>
+    <div class="hub-side__foot">
+      <span class="hub-side__dot"></span>
+      <span>On-device privacy<br><small>Only masked data reaches the AI</small></span>
+    </div>
+  </aside>
 
   <!-- ══════════════════════════════════════════════════════
        TOPBAR
@@ -18,8 +45,9 @@
         <img src="../icons/icon128.png" alt="" class="db-brand__logo" />
         <span class="db-brand__name">PrivSight</span>
         <span class="db-brand__sep" aria-hidden="true">/</span>
-        <span class="db-brand__page">Analytics</span>
+        <span class="db-brand__page" id="hub-crumb">Overview</span>
       </div>
+
 
       <div class="db-topbar__actions">
         <div class="db-seg" id="db-range" role="radiogroup" aria-label="Time range">
@@ -41,7 +69,7 @@
     </div>
   </header>
 
-  <main class="db-main">
+  <main class="db-main hub-panel" id="hub-overview" data-panel="overview">
 
     <!-- ── Hero ─────────────────────────────────────────── -->
     <section class="db-hero">
@@ -316,6 +344,105 @@
     </div>
   </main>
 
+  <!-- ══ Tasks: the running task, its plan and this task's privacy counts (dashboard/hub.js) ══ -->
+  <main class="db-main hub-panel" id="hub-tasks" data-panel="tasks" hidden>
+    <section class="hub-head">
+      <h1 class="db-hero__title">Tasks</h1>
+      <p class="db-hero__sub">What PrivSight is doing right now. Start or change a task from the PrivSight panel on any page.</p>
+    </section>
+
+    <div class="hub-grid">
+      <section class="db-card hub-current">
+        <header class="db-card__head">
+          <div>
+            <h2 class="db-card__title">Current task</h2>
+            <p class="db-card__sub" id="hub-status">No task running</p>
+          </div>
+          <span class="hub-pill" id="hub-phase" data-phase="idle">Ready</span>
+        </header>
+        <p class="hub-goal" id="hub-goal">No task yet. Open PrivSight on a page and ask it to do something.</p>
+        <div class="hub-progress" id="hub-progress" hidden><i id="hub-progress-bar"></i><span id="hub-progress-text"></span></div>
+        <ol class="hub-plan" id="hub-plan"></ol>
+        <p class="hub-note" id="hub-plan-updating" hidden>Updating the plan with your change…</p>
+      </section>
+
+      <section class="db-card hub-stats">
+        <header class="db-card__head">
+          <div>
+            <h2 class="db-card__title">Privacy this task</h2>
+            <p class="db-card__sub">Counted on this device</p>
+          </div>
+        </header>
+        <div class="hub-kpis">
+          <div><b class="tnum" id="hub-found">0</b><span>Elements scanned</span></div>
+          <div><b class="tnum" id="hub-rec">0</b><span>Sensitive found</span></div>
+          <div class="hub-kpi--ok"><b class="tnum" id="hub-rem">0</b><span>Masked locally</span></div>
+        </div>
+      </section>
+
+      <section class="db-card hub-convo">
+        <header class="db-card__head">
+          <div>
+            <h2 class="db-card__title">Conversation</h2>
+            <p class="db-card__sub">The current chat, as shown in the panel</p>
+          </div>
+        </header>
+        <ul class="hub-msgs" id="hub-msgs"></ul>
+      </section>
+
+      <section class="db-card hub-review">
+        <header class="db-card__head">
+          <div>
+            <h2 class="db-card__title">Review before sending</h2>
+            <p class="db-card__sub">See what the AI would get and choose what it may see</p>
+          </div>
+        </header>
+        <div class="hub-line">
+          <div><b>Review the next step</b><small id="hub-arm-sub">Also with Alt+R on any page.</small></div>
+          <button class="db-btn db-btn--ghost db-btn--sm" id="hub-arm" type="button">Turn on</button>
+        </div>
+        <div class="hub-sites">
+          <b>Always review on these sites</b>
+          <ul id="hub-sites"></ul>
+          <form class="hub-add" id="hub-site-form">
+            <input id="hub-site-input" type="text" placeholder="example.com" aria-label="Site to always review" autocomplete="off" />
+            <button class="db-btn db-btn--ghost db-btn--sm" type="submit">Add</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="db-card hub-history">
+        <header class="db-card__head">
+          <div>
+            <h2 class="db-card__title">Past tasks</h2>
+            <p class="db-card__sub">Every finished task, with what was masked at each step</p>
+          </div>
+          <a class="db-btn db-btn--ghost db-btn--sm" href="#overview" data-goto="history">Open history</a>
+        </header>
+      </section>
+    </div>
+  </main>
+
+  <!-- ══ Saved logins: the vault page, embedded (profile/profile.html) ══ -->
+  <main class="hub-panel hub-panel--frame" id="hub-logins" data-panel="logins" hidden>
+    <iframe id="hub-logins-frame" title="Saved logins"></iframe>
+  </main>
+
+  <!-- ══ Memory between tasks ══ -->
+  <main class="db-main hub-panel" id="hub-memory" data-panel="memory" hidden>
+    <section class="hub-head">
+      <h1 class="db-hero__title">Memory</h1>
+      <p class="db-hero__sub">Short notes PrivSight keeps between tasks, like results and preferences. Stored only on this device, with personal data scrubbed.</p>
+    </section>
+    <section class="db-card hub-mem">
+      <header class="db-card__head">
+        <label class="hub-switch"><input type="checkbox" id="hub-mem-on" /><span></span>Remember between tasks</label>
+        <button class="db-btn db-btn--danger db-btn--sm" id="hub-mem-clear" type="button">Clear all</button>
+      </header>
+      <ul class="hub-mem-list" id="hub-mem-list"></ul>
+    </section>
+  </main>
+
   <!-- Toast -->
   <div class="db-toast" id="db-toast" role="status" aria-live="polite" hidden>
     <span id="db-toast-msg"></span>
@@ -339,5 +466,6 @@
 
   <script src="../shared/trace-store.js"></script>
   <script src="dashboard.js"></script>
+  <script src="hub.js"></script>
 </body>
 </html>

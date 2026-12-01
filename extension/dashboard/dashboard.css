@@ -8,24 +8,26 @@
 :root {
   color-scheme: dark;
 
-  --base:    #08090b;
-  --surface: #101114;           /* card fill under the glass */
-  --glass:   rgba(255,255,255,0.035);
-  --glass-2: rgba(255,255,255,0.06);
-  --glass-3: rgba(255,255,255,0.10);
-  --line:    rgba(255,255,255,0.08);
-  --line-2:  rgba(255,255,255,0.14);
-  --topbar:  rgba(8,9,11,0.72);
+  /* Blue palette shared with the PrivSight chat panel (content/island.js):
+     near-black navy base, blue-tinted glass and lines, #60a5fa accent */
+  --base:    #05070c;
+  --surface: #0b1019;           /* card fill under the glass */
+  --glass:   rgba(96,165,250,0.04);
+  --glass-2: rgba(147,197,253,0.06);
+  --glass-3: rgba(147,197,253,0.11);
+  --line:    rgba(147,197,253,0.10);
+  --line-2:  rgba(147,197,253,0.18);
+  --topbar:  rgba(5,7,12,0.74);
 
-  --t1: #f5f6f7;
-  --t2: rgba(245,246,247,0.72);
-  --t3: rgba(245,246,247,0.48);
-  --t4: rgba(245,246,247,0.28);
+  --t1: #f3f6fc;
+  --t2: rgba(226,234,248,0.74);
+  --t3: rgba(191,210,240,0.56);
+  --t4: rgba(191,210,240,0.32);
 
-  --accent:      #38bdf8;
-  --accent-ink:  #7dd3fc;
-  --accent-dim:  rgba(56,189,248,0.12);
-  --accent-glow: rgba(56,189,248,0.22);
+  --accent:      #60a5fa;
+  --accent-ink:  #93c5fd;
+  --accent-dim:  rgba(96,165,250,0.13);
+  --accent-glow: rgba(59,130,246,0.20);
 
   --ok:   #34d399;
   --ok-dim: rgba(52,211,153,0.12);
@@ -67,10 +69,10 @@
     --t2: rgba(11,12,14,0.70);
     --t3: rgba(11,12,14,0.50);
     --t4: rgba(11,12,14,0.30);
-    --accent:      #0284c7;
-    --accent-ink:  #0369a1;
-    --accent-dim:  rgba(2,132,199,0.09);
-    --accent-glow: rgba(2,132,199,0.16);
+    --accent:      #2563eb;
+    --accent-ink:  #1d4ed8;
+    --accent-dim:  rgba(37,99,235,0.08);
+    --accent-glow: rgba(37,99,235,0.14);
     --ok:  #059669; --ok-dim: rgba(5,150,105,0.1);
     --err: #dc2626; --err-dim: rgba(220,38,38,0.08);
     --c-identity:    #2a78d6;
@@ -97,10 +99,10 @@
   --t2: rgba(11,12,14,0.70);
   --t3: rgba(11,12,14,0.50);
   --t4: rgba(11,12,14,0.30);
-  --accent:      #0284c7;
-  --accent-ink:  #0369a1;
-  --accent-dim:  rgba(2,132,199,0.09);
-  --accent-glow: rgba(2,132,199,0.16);
+  --accent:      #2563eb;
+  --accent-ink:  #1d4ed8;
+  --accent-dim:  rgba(37,99,235,0.08);
+  --accent-glow: rgba(37,99,235,0.14);
   --ok:  #059669; --ok-dim: rgba(5,150,105,0.1);
   --err: #dc2626; --err-dim: rgba(220,38,38,0.08);
   --c-identity:    #2a78d6;
@@ -139,10 +141,22 @@ body::before {
   height: 70vh;
   background:
     radial-gradient(60% 60% at 20% 0%, var(--accent-glow), transparent 70%),
-    radial-gradient(40% 50% at 85% 10%, rgba(99,102,241,0.10), transparent 70%);
+    radial-gradient(40% 50% at 85% 10%, rgba(37,99,235,0.10), transparent 70%);
   pointer-events: none;
   z-index: 0;
 }
+/* A faint navy wash rising from the bottom, the panel's glow turned way down */
+body::after {
+  content: '';
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  height: 34vh;
+  background: linear-gradient(180deg, transparent, rgba(29,78,216,0.07) 70%, rgba(59,130,246,0.10));
+  pointer-events: none;
+  z-index: 0;
+}
+:root[data-theme="light"] body::after { display: none; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) body::after { display: none; } }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 

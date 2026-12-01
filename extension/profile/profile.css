@@ -213,3 +213,88 @@ h1 { background: linear-gradient(180deg, #fff 30%, #bfdbfe); -webkit-background-
 .pf-toggle input:checked + .pf-toggle__slider { box-shadow: 0 0 10px -2px rgba(59, 130, 246, .7); }
 
 @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
+
+/* ══════════════════════════════════════════════════════════════
+   Inside the dashboard (?embed=1, dashboard/hub.js): same black glass look,
+   tokens and layout as the other dashboard sections (dashboard/dashboard.css).
+   The standalone page keeps its blue theme.
+   ══════════════════════════════════════════════════════════════ */
+.embed {
+  --bg: #05070c;
+  --card: rgba(96, 165, 250, .04);
+  --card-2: rgba(147, 197, 253, .06);
+  --border: rgba(147, 197, 253, .10);
+  --text: #f3f6fc;
+  --text-2: rgba(191, 210, 240, .56);
+  --accent: #60a5fa;
+  --teal: #34d399;
+  --grad: linear-gradient(135deg, #7fb3f5, #3b82f6);
+  --tint: none;
+  --danger: #f87171;
+  --shadow: 0 1px 0 rgba(191, 219, 254, .05) inset, 0 20px 50px -24px rgba(0, 0, 0, .8);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+/* Transparent: the dashboard's own background and glow show through; the dashboard page scrolls, not this frame */
+.embed, .embed body { background: transparent; overflow: hidden; }
+.embed body { min-height: 0; font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.embed body::before { display: none; }
+
+/* Header like "Tasks" / "Memory" */
+.embed .pf-header { max-width: none; margin: 0; padding: 36px 0 0; }
+.embed .pf-logo { display: none; }
+.embed h1 { background: none; color: var(--text); font-size: clamp(24px, 3vw, 32px); font-weight: 750; letter-spacing: -0.025em; }
+.embed .pf-sub { font-size: 14px; color: var(--text-2); max-width: 720px; margin-top: 4px; }
+
+/* Vault full width on top; Google and the data warning side by side (same height); the logins list below */
+.embed .pf-main { max-width: none; margin: 0; padding: 22px 0 48px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.embed .pf-notice, .embed #pf-vault, .embed .pf-main > .pf-card:last-of-type { grid-column: 1 / -1; }
+.embed .pf-main > .pf-row { align-items: center; }
+/* Vault: status on the left, actions on the right; the setup / unlock form in a tidy column below */
+.embed .pf-vault-state { align-items: flex-start; }
+.embed .pf-vault-state > div:first-child { flex: 1; min-width: 260px; }
+.embed .pf-vault-body:not(:empty) { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+.embed .pf-vault-body .vf-form { max-width: 460px; }
+@media (max-width: 1000px) { .embed .pf-main { grid-template-columns: 1fr; } }
+
+/* Cards: glass, gentle entrance and hover */
+.embed .pf-card { background: linear-gradient(180deg, rgba(96, 165, 250, .055), rgba(96, 165, 250, .015) 45%, rgba(255, 255, 255, .01));
+  border-color: rgba(96, 165, 250, .14); border-radius: 18px; padding: 20px 22px;
+  box-shadow: inset 0 1px 0 rgba(191, 219, 254, .06), 0 18px 40px -26px rgba(0, 0, 0, .9), 0 0 26px -16px rgba(59, 130, 246, .45);
+  backdrop-filter: blur(16px); animation: pfRise .5s var(--ease) both; transition: border-color .25s, box-shadow .25s; }
+.embed .pf-card:nth-of-type(2) { animation-delay: .05s; } .embed .pf-card:nth-of-type(3) { animation-delay: .1s; } .embed .pf-card:nth-of-type(4) { animation-delay: .15s; }
+.embed .pf-card:hover { border-color: rgba(96, 165, 250, .24); box-shadow: inset 0 1px 0 rgba(191, 219, 254, .08), 0 18px 40px -26px rgba(0, 0, 0, .9), 0 0 30px -12px rgba(59, 130, 246, .5); }
+@keyframes pfRise { from { opacity: 0; transform: translateY(8px); } }
+.embed .pf-card h2, .embed .pf-card h3 { color: var(--text); font-weight: 650; letter-spacing: -0.01em; }
+
+/* Notes, inputs, buttons */
+.embed .pf-notice, .embed .vf-note { background: rgba(96, 165, 250, .08); border: 1px solid rgba(96, 165, 250, .25); }
+.embed .vf-warn { background: rgba(248, 113, 113, .08); border-color: rgba(248, 113, 113, .3); }
+.embed .pf-editor, .embed .vf-form--inline { background: var(--card-2); border-color: var(--border); }
+.embed #pf-search, .embed .pf-field input { background: rgba(5, 8, 15, .8); border-color: rgba(147, 197, 253, .14); }
+.embed #pf-search:focus, .embed .pf-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(96, 165, 250, .16); }
+.embed #pf-search::placeholder, .embed .pf-field input::placeholder { color: rgba(191, 210, 240, .34); }
+.embed .pf-btn { background: rgba(147, 197, 253, .06); border-color: rgba(147, 197, 253, .18); border-radius: 9px; }
+.embed .pf-btn:hover { background: rgba(147, 197, 253, .12); }
+.embed .pf-btn--primary, .embed .pf-btn--primary:hover { background: var(--grad); color: #fff; border: 0; box-shadow: 0 6px 18px -10px rgba(96, 165, 250, .8); }
+.embed .pf-btn--primary:hover { filter: brightness(1.08); }
+.embed .pf-btn--ghost { background: transparent; }
+.embed .pf-btn--danger { background: rgba(248, 113, 113, .08); border-color: rgba(248, 113, 113, .3); color: var(--danger); }
+.embed .pf-btn--danger:hover { background: rgba(248, 113, 113, .16); }
+
+/* Saved logins list */
+.embed .pf-item { background: var(--card-2); border-color: var(--border); transition: border-color .2s, transform .25s var(--ease), background .2s; }
+.embed .pf-item:hover { border-color: rgba(147, 197, 253, .22); background: rgba(147, 197, 253, .08); transform: translateY(-1px); }
+.embed .pf-item.is-current { border-color: rgba(96, 165, 250, .7); box-shadow: 0 0 0 3px rgba(96, 165, 250, .16); }
+.embed .pf-mono { background: rgba(96, 165, 250, .14); color: #93c5fd; box-shadow: none; }
+.embed .pf-eye:hover { background: rgba(147, 197, 253, .1); }
+.embed .pf-option { background: var(--card-2); border-color: var(--border); }
+
+/* Switches and badges */
+.embed .pf-toggle__slider { background: rgba(147, 197, 253, .14); }
+.embed .pf-toggle input:checked + .pf-toggle__slider { background: var(--accent); box-shadow: 0 0 12px -3px rgba(96, 165, 250, .8); }
+.embed .vu-lock { background: rgba(96, 165, 250, .14); color: #93c5fd; box-shadow: none; }
+.embed .pf-vault-badge.is-open { background: rgba(52, 211, 153, .12); color: var(--teal); border-color: rgba(52, 211, 153, .35); }
+.embed .pf-vault-badge.is-locked { background: rgba(96, 165, 250, .12); color: #93c5fd; border-color: rgba(96, 165, 250, .35); }
+.embed .pf-vault-badge.is-none { background: rgba(248, 113, 113, .1); color: var(--danger); border-color: rgba(248, 113, 113, .35); }
+
+@media (prefers-reduced-motion: reduce) { .embed .pf-card, .embed .pf-item { animation: none; transition: none; } }
