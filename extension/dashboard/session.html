@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PrivSight — Session Log</title>
+  <meta name="description" content="Every request PrivSight sent to the backend for one agent session, with the redacted screenshot captured at each step." />
+  <link rel="stylesheet" href="dashboard.css" />
+  <link rel="stylesheet" href="session.css" />
+</head>
+<body>
+
+  <header class="db-topbar">
+    <div class="db-topbar__inner">
+      <a class="db-brand ss-brand-link" href="dashboard.html" title="Back to analytics">
+        <img src="../icons/icon128.png" alt="" class="db-brand__logo" />
+        <span class="db-brand__name">PrivSight</span>
+        <span class="db-brand__sep" aria-hidden="true">/</span>
+        <span class="db-brand__page">Analytics</span>
+        <span class="db-brand__sep" aria-hidden="true">/</span>
+        <span class="db-brand__page">Session</span>
+      </a>
+
+      <div class="db-topbar__actions">
+        <button class="db-icon-btn" id="ss-theme-btn" title="Toggle theme" aria-label="Toggle light / dark theme">
+          <svg class="db-ico-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="db-ico-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button class="db-btn db-btn--ghost" id="ss-export-btn" title="Download this session's request log as JSON">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="db-hide-sm">Export JSON</span>
+        </button>
+        <button class="db-btn db-btn--danger" id="ss-delete-btn" title="Delete this session and everything logged for it">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          <span class="db-hide-sm">Delete session</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="db-main">
+    <a class="ss-back" href="dashboard.html">← All sessions</a>
+
+    <!-- Summary -->
+    <section class="ss-head">
+      <div class="ss-head__meta" id="ss-meta"></div>
+      <h1 class="ss-title" id="ss-title">Loading session…</h1>
+    </section>
+
+    <section class="db-kpis ss-kpis" aria-label="Session totals">
+      <div class="db-kpi">
+        <div class="db-kpi__lbl">Requests sent</div>
+        <div class="db-kpi__num tnum" id="ss-kpi-req">0</div>
+        <div class="db-kpi__foot" id="ss-kpi-req-foot">&nbsp;</div>
+      </div>
+      <div class="db-kpi">
+        <div class="db-kpi__lbl">Screenshots taken</div>
+        <div class="db-kpi__num tnum" id="ss-kpi-shots">0</div>
+        <div class="db-kpi__foot">One per step, kept on this device</div>
+      </div>
+      <div class="db-kpi">
+        <div class="db-kpi__lbl">Screenshots sent</div>
+        <div class="db-kpi__num tnum" id="ss-kpi-sent">0</div>
+        <div class="db-kpi__foot" id="ss-kpi-sent-foot">Only when the agent asks</div>
+      </div>
+      <div class="db-kpi">
+        <div class="db-kpi__lbl">Items redacted</div>
+        <div class="db-kpi__num tnum" id="ss-kpi-red">0</div>
+        <div class="db-kpi__foot" id="ss-kpi-red-foot">Distinct values masked</div>
+      </div>
+    </section>
+
+    <div class="ss-toolbar">
+      <div class="db-seg" id="ss-filter" role="radiogroup" aria-label="Show steps">
+        <button class="db-seg__btn" role="radio" data-filter="all" aria-checked="true">All steps</button>
+        <button class="db-seg__btn" role="radio" data-filter="sent">Screenshot sent</button>
+      </div>
+      <button class="db-btn db-btn--ghost db-btn--sm" id="ss-expand-btn">Expand all payloads</button>
+      <span class="ss-live" id="ss-live" hidden><span class="db-live__dot"></span>Live: this session is still running</span>
+    </div>
+
+    <ol class="ss-steps" id="ss-steps" aria-label="Steps"></ol>
+
+    <div class="db-empty" id="ss-empty" hidden>
+      <h2 class="db-empty__title" id="ss-empty-title">No request log for this session</h2>
+      <p class="db-empty__sub" id="ss-empty-sub">It was recorded before request logging was added, or its data was deleted.</p>
+    </div>
+  </main>
+
+  <!-- Screenshot viewer -->
+  <div class="ss-lightbox" id="ss-lightbox" hidden role="dialog" aria-modal="true" aria-label="Screenshot">
+    <div class="ss-lightbox__bar">
+      <span id="ss-lightbox-cap"></span>
+      <button class="db-icon-btn" id="ss-lightbox-close" aria-label="Close">✕</button>
+    </div>
+    <img id="ss-lightbox-img" alt="" />
+  </div>
+
+  <!-- Toast -->
+  <div class="db-toast" id="ss-toast" role="status" aria-live="polite" hidden>
+    <span id="ss-toast-msg"></span>
+  </div>
+
+  <!-- Confirm delete -->
+  <div class="db-modal-overlay" id="ss-modal" hidden>
+    <div class="db-modal" role="dialog" aria-modal="true" aria-labelledby="ss-modal-title">
+      <div class="db-modal__icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </div>
+      <h3 class="db-modal__title" id="ss-modal-title">Delete this session?</h3>
+      <p class="db-modal__body" id="ss-modal-body"></p>
+      <div class="db-modal__actions">
+        <button class="db-btn db-btn--ghost" id="ss-modal-cancel">Cancel</button>
+        <button class="db-btn db-btn--danger" id="ss-modal-confirm">Delete session</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../shared/trace-store.js"></script>
+  <script src="session.js"></script>
+</body>
+</html>
