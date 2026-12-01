@@ -31,10 +31,15 @@
   const CARD_W = 400;
   const BUBBLE = 68;
   const MARGIN = 12;
+  const DOCK_KEY = 'privsightIslandDocked';
+  const DRAFT_KEY = 'privsightIslandDraft';   // half-typed message, shared by every tab
+  const DOCK_W = 400;
+  const DOCK_GAP = 10;
 
-  let state = { phase: 'idle', messages: [], ask: null, status: '' };
+  let state = { phase: 'idle', messages: [], ask: null, status: '', stats: null };
   let visible = false;
-  let mode = null;                 // 'pill' | 'bubble' | 'card'
+  let docked = false;              // shown as a full-height side panel
+  let mode = null;                 // 'pill' | 'bubble' | 'card' | 'dock'
   let pos = { x: 0.5, y: 0.86 };   // island centre, as fractions of the viewport
   let drag = null;
   let draft = '';
@@ -51,8 +56,10 @@
     profile: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>', 14),
     dashboard: icon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>', 14),
     shield: icon('<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/>', 12),
+    dock: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14 4v16"/>', 15),
+    float: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="11" y="11" width="7" height="6" rx="1.2" fill="currentColor" stroke="none"/>', 15),
   };
-  const robot = (cls) =>
+  const robot = (cls = '') =>
     `<span class="robot ${cls}"><img src="${FACE}" alt="" draggable="false"><span class="gaze"><i class="eye l"></i><i class="eye r"></i></span></span>`;
 
   const host = document.createElement('div');
@@ -71,15 +78,22 @@
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
       .island {
-        --ink: #f4f5fb; --muted: #9ca3c4; --line: rgba(255,255,255,.09);
-        --glass: rgba(12, 13, 22, .9); --accent: #a5b4fc; --accent-2: #8ef0d8;
+        --ink: #ffffff; --soft: #e2e6ff; --muted: #a3a9c9; --line: rgba(255,255,255,.1);
+        --glass: rgba(7, 8, 15, .95);
+        --accent: #818cf8; --violet: #a78bfa; --teal: #2dd4bf;
+        --grad: linear-gradient(135deg, #818cf8 0%, #a78bfa 48%, #2dd4bf 100%);
         position: absolute; left: 0; top: 0; overflow: hidden;
-        font: 400 13.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font: 400 13.5px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
         color: var(--ink); -webkit-font-smoothing: antialiased;
-        background: var(--glass);
-        -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
-        border: 1px solid var(--line);
-        box-shadow: 0 18px 48px -12px rgba(4, 6, 20, .55), 0 2px 6px rgba(4, 6, 20, .25);
+        /* glass fill + a thin gradient rim */
+        background:
+          linear-gradient(var(--glass), var(--glass)) padding-box,
+          linear-gradient(135deg, rgba(129,140,248,.7), rgba(167,139,250,.35) 45%, rgba(45,212,191,.6)) border-box;
+        -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+        border: 1px solid transparent;
+        /* a real drop shadow on the page: tight contact shadow + soft lifted one */
+        box-shadow: 0 1px 2px rgba(15, 18, 30, .22), 0 6px 12px -4px rgba(15, 18, 30, .22),
+          0 24px 40px -14px rgba(15, 18, 30, .42), 0 44px 70px -30px rgba(15, 18, 30, .35);
         transition:
           width .45s cubic-bezier(.3,1.25,.5,1), height .45s cubic-bezier(.3,1.25,.5,1),
           border-radius .45s cubic-bezier(.3,1.25,.5,1), background .3s ease, border-color .3s ease, box-shadow .3s ease;
@@ -97,7 +111,7 @@
       /* Layers: one per mode, cross-faded while the island morphs */
       .layer { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; pointer-events: none;
         transition: opacity .18s ease, visibility 0s linear .18s; }
-      .mode-pill .pill, .mode-card .card, .mode-bubble .bubble {
+      .mode-pill .pill, .mode-card .card, .mode-bubble .bubble, .mode-dock .dock {
         opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .25s ease .14s, visibility 0s; }
 
       /* Robot: the PrivSight icon with live eyes */
@@ -118,25 +132,26 @@
         71%, 82%  { transform: translate(-10%, 4%); }
         89%, 100% { transform: translate(0, 0); }
       }
-      @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
-      @keyframes halo { 0%, 100% { opacity: .55; transform: scale(1); } 50% { opacity: .9; transform: scale(1.08); } }
+      @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+      /* the shadow on the page shrinks and fades as the robot rises */
+      @keyframes ground { 0%, 100% { transform: scale(1); opacity: .55; } 50% { transform: scale(.72); opacity: .28; } }
 
       /* Working: the floating robot */
       .bubble { width: ${BUBBLE}px; height: ${BUBBLE}px; }
+      .bubble .ground { position: absolute; left: 14%; right: 14%; bottom: -13px; height: 10px; border-radius: 50%;
+        background: radial-gradient(ellipse at center, rgba(10,12,24,.85) 0%, rgba(10,12,24,.35) 50%, transparent 72%);
+        filter: blur(2px); animation: ground 3.2s ease-in-out infinite; pointer-events: none; }
       .bubble .float { position: absolute; inset: 0; animation: bob 3.2s ease-in-out infinite; }
-      .bubble .float::before { content: ""; position: absolute; inset: -9px; border-radius: 50%;
-        background: radial-gradient(circle, rgba(165,180,252,.45) 0%, rgba(142,240,216,.18) 45%, transparent 70%);
-        animation: halo 3.2s ease-in-out infinite; pointer-events: none; }
       .bubble .robot { position: absolute; inset: 0; width: 100%; height: 100%;
-        box-shadow: 0 12px 30px -6px rgba(70, 80, 190, .55), 0 0 0 1px rgba(255,255,255,.35) inset; }
-      .bubble .gaze { animation: look 7s ease-in-out infinite; }
+        box-shadow: 0 6px 12px -6px rgba(10,12,24,.45), 0 0 0 1px rgba(255,255,255,.45) inset; }
+      .bubble .gaze, .island.is-working .look .gaze { animation: look 7s ease-in-out infinite; }
       .stop { position: absolute; right: -4px; top: -4px; width: 24px; height: 24px; border-radius: 50%;
         display: grid; place-items: center; padding: 0; cursor: pointer; color: #fff;
         background: rgba(12,13,22,.92); border: 1px solid rgba(255,255,255,.18);
         box-shadow: 0 4px 12px rgba(0,0,0,.35); opacity: 0; transform: scale(.7);
         transition: opacity .18s ease, transform .18s ease; }
       .bubble:hover .stop, .stop:focus-visible { opacity: 1; transform: scale(1); }
-      .stop:hover { background: #dc2626; border-color: #dc2626; }
+      .stop:hover { background: #f43f5e; border-color: #f43f5e; }
 
       /* Pill: type a task */
       .pill { width: var(--pill-w, ${PILL_W}px); display: flex; align-items: flex-end; gap: 8px; padding: 9px 9px 9px 10px; }
@@ -147,25 +162,26 @@
       .card { width: var(--card-w, ${CARD_W}px); display: flex; flex-direction: column; }
       .head { display: flex; align-items: center; gap: 9px; padding: 12px 12px 10px 14px; cursor: grab; }
       .head .robot { width: 30px; height: 30px; }
-      .title { font-weight: 650; font-size: 13.5px; letter-spacing: .01em; }
-      .badge { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; padding: 2px 7px; border-radius: 999px;
-        font-size: 10.5px; font-weight: 600; color: var(--accent-2); background: rgba(142,240,216,.1); }
+      .title { font-weight: 700; font-size: 14px; letter-spacing: .01em;
+        background: linear-gradient(90deg, #ffffff 30%, #c7d2fe); -webkit-background-clip: text; background-clip: text; color: transparent; }
       .spacer { flex: 1; }
       .ib { width: 28px; height: 28px; border-radius: 9px; border: 0; padding: 0; display: grid; place-items: center;
         background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
-      .ib:hover { background: rgba(255,255,255,.08); color: var(--ink); }
+      .ib:hover { background: rgba(129,140,248,.18); color: var(--ink); }
       .ib:focus-visible, .btn:focus-visible, .send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .body { padding: 2px 16px 12px; max-height: min(320px, 46vh); overflow-y: auto; user-select: text; -webkit-user-select: text;
         cursor: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
       .msg { margin: 0 0 10px; white-space: pre-wrap; word-wrap: break-word; }
       .msg:last-child { margin-bottom: 0; }
-      .msg.user { margin-left: auto; width: fit-content; max-width: 88%; padding: 7px 11px; border-radius: 14px 14px 4px 14px;
-        background: rgba(165,180,252,.14); color: #e4e7ff; font-size: 13px; }
-      .msg.agent { color: var(--ink); }
-      .msg.error { padding: 8px 11px; border-radius: 12px; background: rgba(248,113,113,.1); color: #fecaca; }
+      .msg.user { margin-left: auto; width: fit-content; max-width: 88%; padding: 7px 12px; border-radius: 16px 16px 4px 16px;
+        background: linear-gradient(135deg, rgba(129,140,248,.62), rgba(167,139,250,.45) 55%, rgba(45,212,191,.4));
+        border: 1px solid rgba(255,255,255,.1); color: #fff; font-size: 13px; }
+      .msg.agent { color: var(--soft); }
+      .msg.error { padding: 8px 12px; border-radius: 12px; background: rgba(244,63,94,.14);
+        border: 1px solid rgba(244,63,94,.35); color: #fecdd3; }
       .msg.stopped { color: var(--muted); font-style: italic; }
-      .ask-title { font-weight: 650; font-size: 14px; margin: 0 0 6px; }
-      .ask-text { margin: 0; color: #d6daee; white-space: pre-wrap; }
+      .ask-title { font-weight: 700; font-size: 14.5px; margin: 0 0 6px; color: #fff; }
+      .ask-text { margin: 0; color: var(--soft); white-space: pre-wrap; }
       .actions { display: flex; gap: 8px; padding: 0 14px 14px; }
       .actions:empty { display: none; }
       .btn { flex: 1; height: 36px; border-radius: 12px; font: 600 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -173,33 +189,76 @@
         transition: background .15s, transform .1s; }
       .btn:hover { background: rgba(255,255,255,.12); }
       .btn:active { transform: scale(.98); }
-      .btn.primary { border: 0; color: #0b0d1a; background: linear-gradient(135deg, #c7d2fe, #8ef0d8); }
-      .btn.primary:hover { filter: brightness(1.06); }
+      .btn.primary { border: 0; color: #fff; background: var(--grad); text-shadow: 0 1px 2px rgba(30,27,75,.35);
+        box-shadow: 0 2px 6px -2px rgba(0,0,0,.5); }
+      .btn.primary:hover { filter: brightness(1.08) saturate(1.1); }
       .btn:disabled { opacity: .55; cursor: default; filter: none; }
       .compose { display: flex; align-items: flex-end; gap: 8px; margin: 0 10px 10px; padding: 6px 6px 6px 12px;
-        border-radius: 18px; background: rgba(255,255,255,.06); border: 1px solid var(--line); }
+        border-radius: 18px; background: rgba(255,255,255,.07); border: 1px solid var(--line);
+        transition: border-color .2s, box-shadow .2s; }
+      .compose:focus-within { border-color: rgba(129,140,248,.7); box-shadow: 0 0 0 3px rgba(129,140,248,.18); }
       .compose[hidden] { display: none; }
 
       textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; color: var(--ink);
         font: 400 14px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 0; margin: 0;
         height: 20px; max-height: 120px; overflow-y: hidden; cursor: text; user-select: text; -webkit-user-select: text; }
       .compose textarea { margin-bottom: 7px; }
-      textarea::placeholder { color: #7c829f; }
+      textarea::placeholder { color: #8a90b0; }
       .send { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center;
-        cursor: pointer; color: #0b0d1a; background: linear-gradient(135deg, #c7d2fe, #8ef0d8); transition: transform .12s, opacity .15s; }
-      .send:hover { transform: scale(1.06); }
-      .send:disabled { opacity: .35; cursor: default; transform: none; }
+        cursor: pointer; color: #fff; background: var(--grad); box-shadow: 0 2px 6px -2px rgba(0,0,0,.55);
+        transition: transform .12s, opacity .15s; }
+      .send:hover { transform: scale(1.07); }
+      .send:disabled { opacity: .3; cursor: default; transform: none; box-shadow: none; filter: grayscale(.4); }
       .pill .tools { display: flex; align-items: center; gap: 1px; margin-bottom: 3px; }
-      .hint { padding: 0 16px 10px; font-size: 11px; color: #7c829f; display: flex; align-items: center; gap: 5px; }
+      .hint { padding: 0 16px 11px; font-size: 11px; color: #8a90b0; display: flex; align-items: center; gap: 5px; }
+      .hint svg { color: var(--teal); }
+
+      /* Docked: full-height side panel (like the old side panel) */
+      .island.mode-dock { border-radius: 22px; }
+      .dock { width: var(--dock-w, 400px); height: var(--dock-h, 600px); display: flex; flex-direction: column; }
+      .d-head { display: flex; align-items: center; gap: 10px; padding: 14px 12px 12px 16px; border-bottom: 1px solid var(--line); }
+      .d-head .robot { width: 36px; height: 36px; }
+      .d-title { display: flex; flex-direction: column; gap: 1px; }
+      .d-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+      .d-status i { width: 7px; height: 7px; border-radius: 50%; background: #34d399; }
+      .d-status.working i { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+      .d-status.ask i { background: #fbbf24; }
+      .d-status.error i { background: #fb7185; }
+      @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.75); } }
+      .d-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+      .d-stats div { padding: 9px 10px; border-radius: 12px; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+      .d-stats b { display: block; font-size: 18px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+      .d-stats span { display: block; font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+      .d-stats .masked b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .d-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; user-select: text; -webkit-user-select: text;
+        overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+      .d-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 10px; }
+      .d-empty .robot { width: 92px; height: 92px; margin-bottom: 10px; box-shadow: 0 14px 22px -12px rgba(0,0,0,.7); }
+      .d-empty h3 { margin: 0; font-size: 16px; font-weight: 700; color: #fff; }
+      .d-empty p { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; max-width: 280px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+      .chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.05);
+        color: var(--soft); font: 500 12.5px/1 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; transition: background .15s, border-color .15s; }
+      .chip:hover { background: rgba(129,140,248,.18); border-color: rgba(129,140,248,.5); }
+      .d-ask { margin: 0 12px 10px; padding: 14px; border-radius: 16px; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+      .d-ask .actions { padding: 12px 0 0; }
+      .d-working { display: flex; align-items: center; gap: 10px; margin: 0 12px 10px; padding: 10px 10px 10px 12px;
+        border-radius: 16px; background: rgba(129,140,248,.1); border: 1px solid rgba(129,140,248,.28); }
+      .d-working .robot { width: 30px; height: 30px; }
+      .d-working span { flex: 1; min-width: 0; font-size: 12.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .d-working .btn { flex: none; height: 30px; padding: 0 14px; border-radius: 10px; }
+      .d-working .btn:hover { background: #f43f5e; border-color: #f43f5e; }
+      .dock .compose { margin: 0 12px 10px; }
 
       @media (prefers-reduced-motion: reduce) {
-        .bubble .gaze, .bubble .float, .bubble .float::before, .eye { animation: none !important; }
+        .bubble .gaze, .bubble .float, .bubble .ground, .eye, .island.is-working .look .gaze { animation: none !important; }
         .island, .layer { transition-duration: .01s !important; }
       }
     </style>
 
     <div class="island mode-pill" role="region" aria-label="PrivSight">
       <div class="layer bubble" role="status">
+        <div class="ground"></div>
         <div class="float">${robot('lg')}</div>
         <button class="stop" type="button" title="Stop task" aria-label="Stop task">${ICONS.stop}</button>
       </div>
@@ -208,6 +267,7 @@
         ${robot('sm')}
         <textarea rows="1" placeholder="Ask PrivSight to do something on this page…" aria-label="Ask PrivSight"></textarea>
         <div class="tools">
+          <button class="ib dock-btn" type="button" title="Open as side panel" aria-label="Open as side panel">${ICONS.dock}</button>
           <button class="ib profile" type="button" title="Autofill profile" aria-label="Autofill profile">${ICONS.profile}</button>
           <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
@@ -219,9 +279,9 @@
         <div class="head">
           ${robot('sm')}
           <span class="title">PrivSight</span>
-          <span class="badge">${ICONS.shield}Private</span>
           <span class="spacer"></span>
           <button class="ib new" type="button" title="New task" aria-label="New task">${ICONS.plus}</button>
+          <button class="ib dock-btn" type="button" title="Open as side panel" aria-label="Open as side panel">${ICONS.dock}</button>
           <button class="ib profile" type="button" title="Autofill profile" aria-label="Autofill profile">${ICONS.profile}</button>
           <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
@@ -234,11 +294,69 @@
         </div>
         <div class="hint">${ICONS.shield}Personal data is masked on this device before anything reaches the AI.</div>
       </div>
+
+      <div class="layer dock" role="complementary" aria-label="PrivSight">
+        <div class="d-head">
+          ${robot('look')}
+          <div class="d-title">
+            <span class="title">PrivSight</span>
+            <span class="d-status"><i></i><b>Ready</b></span>
+          </div>
+          <span class="spacer"></span>
+          <button class="ib new" type="button" title="New task" aria-label="New task">${ICONS.plus}</button>
+          <button class="ib profile" type="button" title="Autofill profile" aria-label="Autofill profile">${ICONS.profile}</button>
+          <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
+          <button class="ib float-btn" type="button" title="Float on the page" aria-label="Float on the page">${ICONS.float}</button>
+          <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
+        </div>
+        <div class="d-stats" aria-label="Privacy this task">
+          <div><b class="s-found">0</b><span>Elements scanned</span></div>
+          <div><b class="s-rec">0</b><span>Sensitive found</span></div>
+          <div class="masked"><b class="s-rem">0</b><span>Masked locally</span></div>
+        </div>
+        <div class="d-body" aria-live="polite">
+          <div class="d-empty">
+            ${robot()}
+            <h3>How can I help on this page?</h3>
+            <p>PrivSight works on this page while your personal data stays masked on your device.</p>
+            <div class="chips">
+              <button class="chip" type="button" data-prompt="Find something on this page">Find something</button>
+              <button class="chip" type="button" data-prompt="Fill out this form">Fill a form</button>
+              <button class="chip" type="button" data-prompt="Summarize this page">Summarize</button>
+            </div>
+          </div>
+          <div class="d-msgs"></div>
+        </div>
+        <div class="d-ask"></div>
+        <div class="d-working">${robot('look')}<span></span><button class="btn d-stop" type="button">Stop</button></div>
+        <div class="compose">
+          <textarea rows="1" placeholder="Ask PrivSight to do something…" aria-label="Ask PrivSight"></textarea>
+          <button class="send" type="button" title="Send" aria-label="Send" disabled>${ICONS.send}</button>
+        </div>
+        <div class="hint">${ICONS.shield}Personal data is masked on this device before anything reaches the AI.</div>
+      </div>
     </div>`;
 
   const $ = (sel) => shadow.querySelector(sel);
   const island = $('.island');
-  const layers = { pill: $('.pill'), card: $('.card'), bubble: $('.bubble') };
+  const layers = { pill: $('.pill'), card: $('.card'), bubble: $('.bubble'), dock: $('.dock') };
+  const dk = {
+    status: $('.d-status'),
+    statusText: $('.d-status b'),
+    found: $('.s-found'),
+    rec: $('.s-rec'),
+    rem: $('.s-rem'),
+    empty: $('.d-empty'),
+    msgs: $('.d-msgs'),
+    body: $('.d-body'),
+    ask: $('.d-ask'),
+    working: $('.d-working'),
+    workingText: $('.d-working span'),
+    compose: $('.dock .compose'),
+    input: $('.dock textarea'),
+    send: $('.dock .send'),
+    newBtn: $('.dock .new'),
+  };
   const ui = {
     pillInput: $('.pill textarea'),
     pillSend: $('.pill .send'),
@@ -280,6 +398,7 @@
 
   // ── Rendering ───────────────────────────────────────────────
   function modeFor(s) {
+    if (docked) return 'dock';
     if (s.phase === 'working') return 'bubble';
     if (s.phase === 'ask' || (s.phase === 'done' && s.messages.length)) return 'card';
     return 'pill';
@@ -298,7 +417,7 @@
     const changed = next !== mode;
     mode = next;
     // Appearing: place it without the morph / slide animation
-    island.className = `island mode-${mode}${appearing ? ' no-anim' : ''}`;
+    island.className = `island mode-${mode}${state.phase === 'working' ? ' is-working' : ''}${appearing ? ' no-anim' : ''}`;
     if (appearing) requestAnimationFrame(() => requestAnimationFrame(() => island.classList.remove('no-anim')));
 
     if (mode === 'bubble') {
@@ -306,10 +425,46 @@
       layers.bubble.title = state.status || 'PrivSight is working';
     } else if (mode === 'card') {
       renderCard();
+    } else if (mode === 'dock') {
+      renderDock();
     }
     syncDraft();
     layout(!appearing);
     if (changed && mode !== 'bubble') setTimeout(focusInput, 260);
+  }
+
+  /** Title + text + buttons for a human-input prompt, appended to `textBox` / `actionBox`. */
+  function renderAsk(ask, textBox, actionBox) {
+    const title = document.createElement('p');
+    title.className = 'ask-title';
+    title.textContent = ask.title || 'Your input is needed';
+    const text = document.createElement('p');
+    text.className = 'ask-text';
+    text.textContent = ask.text || '';
+    textBox.append(title, text);
+
+    const buttons = ask.mode === 'autofill'
+      ? [['yes', 'Yes, autofill', true], ['no', "No, I'll type it", false]]
+      : [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
+    for (const [answer, label, primary] of buttons) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `btn${primary ? ' primary' : ''}`;
+      btn.textContent = label;
+      btn.disabled = answer === 'ok' && Boolean(ask.waiting);
+      btn.addEventListener('click', () => send({ type: 'ISLAND_ASK', answer }));
+      actionBox.append(btn);
+    }
+  }
+
+  function renderMessages(container, scroller) {
+    container.replaceChildren(...state.messages.map((m) => {
+      const p = document.createElement('p');
+      p.className = `msg ${m.role}${m.kind ? ` ${m.kind}` : ''}`;
+      p.textContent = m.text;
+      return p;
+    }));
+    requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
   }
 
   function renderCard() {
@@ -321,38 +476,51 @@
     ui.cardClose.hidden = Boolean(asking);
     ui.hint.hidden = Boolean(asking);
 
+    if (asking) renderAsk(state.ask, ui.body, ui.actions);
+    else renderMessages(ui.body, ui.body);
+  }
+
+  function renderDock() {
+    const { phase } = state;
+    const asking = phase === 'ask' && state.ask;
+    const working = phase === 'working';
+    const last = state.messages[state.messages.length - 1];
+    const failed = phase === 'done' && last?.kind === 'error';
+
+    const [cls, label] = working ? ['working', 'Working']
+      : asking ? ['ask', 'Needs your input']
+        : failed ? ['error', 'Something went wrong']
+          : phase === 'done' ? ['', 'Done'] : ['', 'Ready'];
+    dk.status.className = `d-status ${cls}`;
+    dk.statusText.textContent = label;
+
+    const stats = state.stats || {};
+    dk.found.textContent = Number(stats.found || 0).toLocaleString();
+    dk.rec.textContent = Number(stats.recognized || 0).toLocaleString();
+    dk.rem.textContent = Number(stats.removed || 0).toLocaleString();
+
+    dk.empty.hidden = state.messages.length > 0;
+    renderMessages(dk.msgs, dk.body);
+
+    dk.ask.replaceChildren();
+    dk.ask.hidden = !asking;
     if (asking) {
-      const ask = state.ask;
-      const title = document.createElement('p');
-      title.className = 'ask-title';
-      title.textContent = ask.title || 'Your input is needed';
-      const text = document.createElement('p');
-      text.className = 'ask-text';
-      text.textContent = ask.text || '';
-      ui.body.append(title, text);
-
-      const buttons = ask.mode === 'autofill'
-        ? [['yes', 'Yes, autofill', true], ['no', "No, I'll type it", false]]
-        : [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
-      for (const [answer, label, primary] of buttons) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `btn${primary ? ' primary' : ''}`;
-        btn.textContent = label;
-        btn.disabled = answer === 'ok' && Boolean(ask.waiting);
-        btn.addEventListener('click', () => send({ type: 'ISLAND_ASK', answer }));
-        ui.actions.append(btn);
-      }
-      return;
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      renderAsk(state.ask, dk.ask, actions);
+      dk.ask.append(actions);
     }
 
-    for (const m of state.messages) {
-      const p = document.createElement('p');
-      p.className = `msg ${m.role}${m.kind ? ` ${m.kind}` : ''}`;
-      p.textContent = m.text;
-      ui.body.append(p);
-    }
-    requestAnimationFrame(() => { ui.body.scrollTop = ui.body.scrollHeight; });
+    dk.working.hidden = !working;
+    dk.workingText.textContent = state.status || 'Working on this page…';
+    dk.compose.hidden = working || Boolean(asking);
+    dk.newBtn.hidden = working || Boolean(asking);
+  }
+
+  function setDocked(next) {
+    docked = Boolean(next);
+    try { chrome.storage.local.set({ [DOCK_KEY]: docked }); } catch (_) {}
+    render();
   }
 
   /** Sizes the island to the active layer and places it around the saved centre. */
@@ -362,14 +530,17 @@
     const vh = window.innerHeight;
     island.style.setProperty('--pill-w', `${Math.min(PILL_W, vw - 2 * MARGIN)}px`);
     island.style.setProperty('--card-w', `${Math.min(CARD_W, vw - 2 * MARGIN)}px`);
+    island.style.setProperty('--dock-w', `${Math.min(DOCK_W, vw - 2 * DOCK_GAP)}px`);
+    island.style.setProperty('--dock-h', `${Math.max(200, vh - 2 * DOCK_GAP)}px`);
     const layer = layers[mode];
     const w = layer.offsetWidth;
     const h = layer.offsetHeight;
     island.style.width = `${w}px`;
     island.style.height = `${h}px`;
 
-    const left = clamp(pos.x * vw - w / 2, MARGIN, vw - w - MARGIN);
-    const top = clamp(pos.y * vh - h / 2, MARGIN, vh - h - MARGIN);
+    // Docked: pinned to the right edge, full height. Floating: around the saved centre.
+    const left = mode === 'dock' ? vw - w - DOCK_GAP : clamp(pos.x * vw - w / 2, MARGIN, vw - w - MARGIN);
+    const top = mode === 'dock' ? DOCK_GAP : clamp(pos.y * vh - h / 2, MARGIN, vh - h - MARGIN);
     hs.setProperty('transition', animate && !drag
       ? 'left .45s cubic-bezier(.3,1.25,.5,1), top .45s cubic-bezier(.3,1.25,.5,1)'
       : 'none', 'important');
@@ -380,12 +551,17 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.max(lo, v)));
 
   // ── Typing & sending ────────────────────────────────────────
+  const INPUTS = [[ui.pillInput, ui.pillSend], [ui.cardInput, ui.cardSend], [dk.input, dk.send]];
+
   function activeInput() {
-    return mode === 'pill' ? ui.pillInput : mode === 'card' && !ui.compose.hidden ? ui.cardInput : null;
+    if (mode === 'pill') return ui.pillInput;
+    if (mode === 'card' && !ui.compose.hidden) return ui.cardInput;
+    if (mode === 'dock' && !dk.compose.hidden) return dk.input;
+    return null;
   }
 
   function syncDraft() {
-    for (const [input, button] of [[ui.pillInput, ui.pillSend], [ui.cardInput, ui.cardSend]]) {
+    for (const [input, button] of INPUTS) {
       if (input.value !== draft) input.value = draft;
       button.disabled = !draft.trim();
       autosize(input);
@@ -404,19 +580,28 @@
     if (input && visible) input.focus({ preventScroll: true });
   }
 
+  let draftTimer = 0;
+  function saveDraft(now = false) {
+    clearTimeout(draftTimer);
+    const write = () => { try { chrome.storage.local.set({ [DRAFT_KEY]: draft }); } catch (_) {} };
+    if (now) write(); else draftTimer = setTimeout(write, 250);
+  }
+
   function submit() {
     const prompt = draft.trim();
     if (!prompt || state.phase === 'working' || state.phase === 'ask') return;
     draft = '';
+    saveDraft(true);
     // Shrink straight away; the runner's state update follows
     state = { ...state, phase: 'working', messages: [...state.messages, { role: 'user', text: prompt }] };
     render();
     send({ type: 'ISLAND_SUBMIT', prompt });
   }
 
-  for (const [input, button] of [[ui.pillInput, ui.pillSend], [ui.cardInput, ui.cardSend]]) {
+  for (const [input, button] of INPUTS) {
     input.addEventListener('input', () => {
       draft = input.value;
+      saveDraft();
       button.disabled = !draft.trim();
       autosize(input);
       layout(false);
@@ -433,12 +618,42 @@
   shadow.querySelectorAll('.profile').forEach((b) => b.addEventListener('click', () => send({ type: 'ISLAND_OPEN', target: 'profile' })));
   shadow.querySelectorAll('.dashboard').forEach((b) => b.addEventListener('click', () => send({ type: 'ISLAND_OPEN', target: 'dashboard' })));
   shadow.querySelectorAll('.close').forEach((b) => b.addEventListener('click', () => send({ type: 'ISLAND_CLOSE' })));
-  ui.newBtn.addEventListener('click', () => {
-    state = { ...state, phase: 'idle', messages: [], ask: null };
+  shadow.querySelectorAll('.new').forEach((b) => b.addEventListener('click', () => {
+    state = { ...state, phase: 'idle', messages: [], ask: null, stats: null };
     render();
     send({ type: 'ISLAND_NEW' });
-  });
+  }));
   ui.stop.addEventListener('click', () => send({ type: 'ISLAND_STOP' }));
+  $('.d-stop').addEventListener('click', () => send({ type: 'ISLAND_STOP' }));
+  shadow.querySelectorAll('.dock-btn').forEach((b) => b.addEventListener('click', () => setDocked(true)));
+  $('.float-btn').addEventListener('click', () => setDocked(false));
+  shadow.querySelectorAll('.chip').forEach((b) => b.addEventListener('click', () => {
+    draft = b.dataset.prompt || '';
+    submit();
+  }));
+  // Don't lose the last keystrokes when the page navigates away
+  window.addEventListener('pagehide', () => { if (draftTimer) saveDraft(true); });
+
+  function typingHere() {
+    return document.visibilityState === 'visible' && document.hasFocus() && Boolean(shadow.activeElement);
+  }
+
+  function applyDraft(value) {
+    const next = String(value || '');
+    if (next === draft) return;
+    draft = next;
+    if (visible) { syncDraft(); layout(false); }
+  }
+
+  // Coming back to this tab: pick up whatever was typed or sent elsewhere
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    try {
+      chrome.storage.local.get(DRAFT_KEY, (items) => { if (!chrome.runtime.lastError) applyDraft(items?.[DRAFT_KEY]); });
+    } catch (_) { /* extension reloaded */ }
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  cleanups.push(() => document.removeEventListener('visibilitychange', onVisible));
 
   // Keys typed in the island must not reach the page's own shortcuts
   // (they would see a keystroke on a plain <div> and act on it).
@@ -450,7 +665,7 @@
   const NO_DRAG = 'textarea, button, .body, a, input';
 
   island.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest(NO_DRAG)) return;
+    if (e.button !== 0 || mode === 'dock' || e.target.closest(NO_DRAG)) return;
     const rect = island.getBoundingClientRect();
     drag = {
       id: e.pointerId,
@@ -502,7 +717,14 @@
 
   // Position dragged on another page / tab
   const onStorage = (changes, area) => {
-    if (area !== 'local' || !changes[POS_KEY] || drag) return;
+    if (area !== 'local') return;
+    if (changes[DOCK_KEY] && Boolean(changes[DOCK_KEY].newValue) !== docked) {
+      docked = Boolean(changes[DOCK_KEY].newValue);
+      render();
+    }
+    // Text typed in another tab (ignored only while the user is typing in this one)
+    if (changes[DRAFT_KEY] && !typingHere()) applyDraft(changes[DRAFT_KEY].newValue);
+    if (!changes[POS_KEY] || drag) return;
     const next = changes[POS_KEY].newValue;
     if (next && Number.isFinite(next.x) && Number.isFinite(next.y)) {
       pos = next;
@@ -515,9 +737,11 @@
   // ── Start ───────────────────────────────────────────────────
   (document.documentElement || document.body).appendChild(host);
 
-  chrome.storage.local.get(POS_KEY, (items) => {
+  chrome.storage.local.get([POS_KEY, DOCK_KEY, DRAFT_KEY], (items) => {
     const saved = !chrome.runtime.lastError && items?.[POS_KEY];
     if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) pos = saved;
+    docked = Boolean(!chrome.runtime.lastError && items?.[DOCK_KEY]);
+    draft = String((!chrome.runtime.lastError && items?.[DRAFT_KEY]) || '');
     try {
       chrome.runtime.sendMessage({ type: 'ISLAND_HELLO' }, (resp) => {
         if (chrome.runtime.lastError || !resp?.ok) return;

@@ -38,13 +38,20 @@
 
   // ── Island UI state ─────────────────────────────────────────
   // phase: 'idle' | 'working' | 'ask' | 'done'
-  let ui = { visibleTabs: [], tabId: null, phase: 'idle', messages: [], ask: null, status: '' };
+  // shown: the island is on (every tab, like the old side panel) until the user hides it
+  let ui = { shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '' };
   let run = null;        // the active task, see startAgent()
   let keepAlive = null;
 
   const uiReady = chrome.storage.session.get(ISLAND_KEY)
     .then((stored) => {
-      if (stored && stored[ISLAND_KEY]) ui = { ...ui, ...stored[ISLAND_KEY] };
+      if (stored && stored[ISLAND_KEY]) {
+        const saved = stored[ISLAND_KEY];
+        // Older versions tracked visibility per tab
+        if (saved.shown === undefined) saved.shown = Array.isArray(saved.visibleTabs) && saved.visibleTabs.length > 0;
+        delete saved.visibleTabs;
+        ui = { ...ui, ...saved };
+      }
       if (!run && (ui.phase === 'working' || ui.phase === 'ask')) {
         // The worker restarted in the middle of a task, so that task is gone.
         const tabId = ui.tabId;
@@ -58,11 +65,11 @@
     .catch(() => {});
 
   function snapshot() {
-    return { phase: ui.phase, messages: ui.messages, ask: ui.ask, status: ui.status };
+    return { phase: ui.phase, messages: ui.messages, ask: ui.ask, status: ui.status, stats: ui.stats || null };
   }
 
-  function isVisible(tabId) {
-    return ui.visibleTabs.includes(tabId) || Boolean(run && run.tabId === tabId);
+  function isVisible() {
+    return ui.shown || Boolean(run);
   }
 
   /** Sends to a tab's content scripts; resolves the reply, or null on error / timeout. */
@@ -82,12 +89,28 @@
     });
   }
 
-  /** Saves the UI state and pushes it to every tab that shows the island. */
+  /** Saves the UI state and pushes it to every open tab (tabs without the island ignore it). */
   function publish() {
     chrome.storage.session.set({ [ISLAND_KEY]: ui }).catch(() => {});
-    const tabs = new Set(ui.visibleTabs);
-    if (run) tabs.add(run.tabId);
-    tabs.forEach((tabId) => sendToTab(tabId, { type: 'ISLAND_STATE', visible: true, state: snapshot() }));
+    const message = { type: 'ISLAND_STATE', visible: isVisible(), state: snapshot() };
+    chrome.tabs.query({ url: ['http://*/*', 'https://*/*', 'file:///*'] }, (tabs) => {
+      if (chrome.runtime.lastError || !tabs) return;
+      tabs.forEach((tab) => sendToTab(tab.id, message));
+    });
+  }
+
+  /** Makes sure a tab has the island script (tabs opened before the extension loaded don't). */
+  async function ensureIsland(tab) {
+    if (!tab?.id || isRestrictedUrl(tab.url) || !/^(?:https?|file):/.test(tab.url || '')) return false;
+    const pong = await sendToTab(tab.id, { type: 'ISLAND_PING' }, 600);
+    if (pong?.ok) return true;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/island.js'] });
+      return true;
+    } catch (err) {
+      console.warn('[PrivSight Runner] Could not show the island on this page:', err?.message || err);
+      return false;
+    }
   }
 
   function addMessage(role, text, kind) {
@@ -108,35 +131,28 @@
   }
 
   // ── Showing / hiding the island ─────────────────────────────
+  /** Extension icon: turns the island on / off for every tab (it stays on while a task runs). */
   async function toggleIsland(tab) {
     await uiReady;
-    if (!tab?.id || isRestrictedUrl(tab.url)) return;
-    const runningHere = Boolean(run && run.tabId === tab.id);
-    if (isVisible(tab.id) && !runningHere) {
-      ui.visibleTabs = ui.visibleTabs.filter((id) => id !== tab.id);
+    if (ui.shown && !run) {
+      ui.shown = false;
       publish();
-      sendToTab(tab.id, { type: 'ISLAND_STATE', visible: false });
       return;
     }
-    if (!ui.visibleTabs.includes(tab.id)) ui.visibleTabs.push(tab.id);
-    // Tabs opened before the extension was (re)loaded have no island yet
-    const pong = await sendToTab(tab.id, { type: 'ISLAND_PING' }, 600);
-    if (!pong?.ok) {
-      try {
-        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/island.js'] });
-      } catch (err) {
-        console.warn('[PrivSight Runner] Could not show the island on this page:', err?.message || err);
-      }
-    }
+    ui.shown = true;
+    await ensureIsland(tab);
     publish();
-    sendToTab(tab.id, { type: 'ISLAND_FOCUS' });
+    if (tab?.id) sendToTab(tab.id, { type: 'ISLAND_FOCUS' });
   }
 
-  chrome.tabs.onRemoved.addListener((tabId) => {
-    uiReady.then(() => {
-      if (!ui.visibleTabs.includes(tabId)) return;
-      ui.visibleTabs = ui.visibleTabs.filter((id) => id !== tabId);
-      chrome.storage.session.set({ [ISLAND_KEY]: ui }).catch(() => {});
+  // Switching to a tab that was open before the extension loaded: add the island there too
+  chrome.tabs.onActivated.addListener(({ tabId }) => {
+    uiReady.then(async () => {
+      if (!isVisible()) return;
+      const tab = await tabGet(tabId);
+      if (await ensureIsland(tab)) {
+        sendToTab(tabId, { type: 'ISLAND_STATE', visible: true, state: snapshot() });
+      }
     });
   });
 
@@ -150,7 +166,7 @@
     uiReady.then(async () => {
       switch (type) {
         case 'ISLAND_HELLO':
-          sendResponse({ ok: true, visible: Boolean(tab && isVisible(tab.id)), state: snapshot() });
+          sendResponse({ ok: true, visible: Boolean(tab) && isVisible(), state: snapshot() });
           return;
         case 'ISLAND_SUBMIT':
           startAgent(String(message.prompt || '').trim(), tab);
@@ -169,15 +185,15 @@
             ui.messages = [];
             ui.phase = 'idle';
             ui.ask = null;
+            ui.stats = null;
             publish();
           }
           sendResponse({ ok: true });
           return;
         case 'ISLAND_CLOSE':
-          if (tab && !(run && run.tabId === tab.id)) {
-            ui.visibleTabs = ui.visibleTabs.filter((id) => id !== tab.id);
+          if (!run) {
+            ui.shown = false;
             publish();
-            sendToTab(tab.id, { type: 'ISLAND_STATE', visible: false });
           }
           sendResponse({ ok: true });
           return;
@@ -554,12 +570,10 @@
     const newTab = await chrome.tabs.create({ url: targetUrl, active: true });
     if (!newTab?.id) throw new Error('Failed to create new browser tab.');
 
-    // The island follows the agent to the new tab
+    // The agent continues in the new tab (the island is on every tab already)
     r.tabId = newTab.id;
     ui.tabId = newTab.id;
-    ui.visibleTabs = [...ui.visibleTabs.filter((id) => id !== oldTabId), newTab.id];
     publish();
-    sendToTab(oldTabId, { type: 'ISLAND_STATE', visible: false });
 
     await waitForTabReady(newTab.id);
     applySessionMessage({ type: 'AGENT_WORKING', tabId: newTab.id });
@@ -643,21 +657,25 @@
       ? crypto.randomUUID()
       : 'sess_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
 
+    // Same chat: the backend sees each message as a new task, so earlier turns go with it
+    const backendTask = withChatContext(prompt);
+
     AgentBackendClient.resetRequestTimer();
     const r = { sessionId, tabId: tab.id, aborted: false, userResumeResolver: null, askResolver: null };
     run = r;
 
     ui.tabId = tab.id;
-    if (!ui.visibleTabs.includes(tab.id)) ui.visibleTabs.push(tab.id);
+    ui.shown = true;
     ui.phase = 'working';
     ui.ask = null;
     ui.status = 'Connecting';
+    ui.stats = { found: 0, recognized: 0, removed: 0 };
     addMessage('user', prompt);
 
     startKeepAlive();
     try {
       await lockPage(r);
-      await runAgentLoop(r, prompt, domain);
+      await runAgentLoop(r, prompt, domain, backendTask);
     } finally {
       if (run === r) run = null;
       // A stopped task can finish after a newer one started: leave that one alone
@@ -671,7 +689,30 @@
     }
   }
 
-  async function runAgentLoop(r, taskGoal, domain) {
+  /**
+   * The new request plus the recent conversation, so a follow-up ("now open the
+   * second one", "what about the price?") is understood. Only chat text goes
+   * with it: the user's own messages and the agent's earlier answers, which were
+   * written from already-masked page data. Errors / stop notices are left out.
+   */
+  const CONTEXT_TURNS = 8;
+  const CONTEXT_CHARS = 2000;
+  function withChatContext(prompt) {
+    const turns = ui.messages.filter((m) => m.role === 'user' || (m.role === 'agent' && !m.kind)).slice(-CONTEXT_TURNS);
+    if (!turns.length) return prompt;
+    const lines = [];
+    let size = 0;
+    for (const m of [...turns].reverse()) {
+      const line = `${m.role === 'user' ? 'User' : 'PrivSight'}: ${m.text.replace(/\s+/g, ' ').trim().slice(0, 400)}`;
+      if (size + line.length > CONTEXT_CHARS) break;
+      lines.unshift(line);
+      size += line.length;
+    }
+    if (!lines.length) return prompt;
+    return `Earlier in this conversation (context only):\n${lines.join('\n')}\n\nCurrent request: ${prompt}`;
+  }
+
+  async function runAgentLoop(r, taskGoal, domain, backendTask = taskGoal) {
     let turnCount = 0;
     let stepCount = 0;
     let isComplete = false;
@@ -753,6 +794,8 @@
             });
             stepNewItems = cs.sensitiveRecognized || 0;
           }
+          // Counters for the docked panel (sent with the next status update)
+          ui.stats = { found: stats.dataFound, recognized: stats.sensitiveRecognized, removed: stats.sensitiveRemoved };
         }
 
         // Keep this step's redacted screenshot locally, compressed exactly as
@@ -802,7 +845,7 @@
         setStatus(`Step ${stepCount + 1}: thinking`);
         const turnPayload = {
           sessionId: r.sessionId,
-          taskGoal,
+          taskGoal: backendTask,
           sanitizedDom: currentElements,
           sanitizedScreenshotB64: capturedState.sanitized_screenshot_b64 || '',
           step: stepCount,
@@ -828,7 +871,7 @@
             if (!compactScreenshot) throw new Error('The agent requested a screenshot, but the page capture did not produce one.');
             turnResponse = await AgentBackendClient.postTaskScreenshot({
               sessionId: r.sessionId,
-              task: taskGoal,
+              task: backendTask,
               step: stepCount,
               elements: currentElements,
               screenshotB64: compactScreenshot,
