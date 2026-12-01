@@ -252,6 +252,7 @@
       this._ws      = null;
       this._pending = null;
       this._closed  = false;
+      this._seq     = 0;   // request number, echoed back by the backend
     }
 
     connect() {
@@ -282,10 +283,23 @@
 
         this._ws.onmessage = (evt) => {
           if (!this._pending) { console.warn('[PrivSight WS] Unsolicited message ignored'); return; }
-          const { resolve: res, reject: rej } = this._pending;
+          let data;
+          try { data = JSON.parse(evt.data); }
+          catch (e) {
+            const { reject: rej } = this._pending;
+            this._pending = null;
+            rej(new Error(`WS parse error: ${e.message}`));
+            return;
+          }
+          // A reply to an older request (e.g. one that errored on our side but
+          // the backend still answered) must never be acted on as this one's.
+          if (data && data.seq != null && data.seq !== this._pending.seq) {
+            console.warn(`[PrivSight WS] Ignored late reply #${data.seq} (waiting for #${this._pending.seq})`);
+            return;
+          }
+          const { resolve: res } = this._pending;
           this._pending = null;
-          try { res(JSON.parse(evt.data)); }
-          catch (e) { rej(new Error(`WS parse error: ${e.message}`)); }
+          res(data);
         };
       });
     }
@@ -297,9 +311,12 @@
         }
         if (this._pending) return reject(new Error('A request is already in flight'));
         const startedAt = Date.now();
+        const seq = ++this._seq;
+        payload = { ...payload, seq };
         const body = JSON.stringify(payload);
         const report = (response, error) => reportExchange({ payload, bytes: body.length, response, error, startedAt });
         this._pending = {
+          seq,
           resolve: (r) => { report(r, null); resolve(r); },
           reject:  (e) => { report(null, e?.message || String(e)); reject(e); },
         };
@@ -385,13 +402,17 @@
       return normaliseBackendResponse(raw);
     },
 
-    async postTaskStep({ sessionId, task, step, elements, changedSinceLastStep, screenshotAvailable, page }) {
+    // discarded: why the previous action was NOT run (the page changed before
+    // it could be), so the backend records it as skipped, not as a no-op.
+    async postTaskStep({ sessionId, task, step, elements, changedSinceLastStep, screenshotAvailable, page, discarded }) {
       if (!sessionId)        throw new Error('postTaskStep: sessionId is required');
       if (!_activeWsSession) throw new Error('postTaskStep: no active WebSocket -- call postTaskStart first');
       const effectiveTask = String(task || (_activeWsSession ? _activeWsSession.task : '') || '');
       if (effectiveTask && _activeWsSession) _activeWsSession.task = effectiveTask;
       const snapshot = this.buildSnapshot(sessionId, step, elements || [], changedSinceLastStep || [], screenshotAvailable !== false, null, page);
-      const raw = await _activeWsSession.sendAndReceive({ type: 'step', session_id: String(sessionId), task: effectiveTask, snapshot });
+      const message = { type: 'step', session_id: String(sessionId), task: effectiveTask, snapshot };
+      if (discarded) message.discarded = String(discarded);
+      const raw = await _activeWsSession.sendAndReceive(message);
       return normaliseBackendResponse(raw);
     },
 
@@ -435,7 +456,7 @@
       }));
     },
 
-    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page }) {
+    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page, discarded }) {
       if (!sessionId) throw new Error('postTurn: sessionId is required');
       const elements = this.toBackendElements(sanitizedDom);
       const stepIndex = typeof step === 'number' ? step : 0;
@@ -443,7 +464,7 @@
       if (stepIndex === 0) {
         return this.postTaskStart({ sessionId, task: taskGoal || '', elements, screenshotAvailable, page });
       } else {
-        return this.postTaskStep({ sessionId, task: taskGoal || '', step: stepIndex, elements, changedSinceLastStep: changedSinceLastStep || [], screenshotAvailable, page });
+        return this.postTaskStep({ sessionId, task: taskGoal || '', step: stepIndex, elements, changedSinceLastStep: changedSinceLastStep || [], screenshotAvailable, page, discarded });
       }
     },
 

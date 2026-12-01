@@ -210,3 +210,38 @@ def _png_b64() -> str:
     buf = BytesIO()
     Image.new("RGB", (1600, 900), (200, 200, 200)).save(buf, format="PNG")
     return base64.b64encode(buf.getvalue()).decode()
+
+
+# --- Page changed while the agent was deciding --------------------------------
+
+def test_discarded_action_is_recorded_as_skipped_and_redecided(fake):
+    llm, graph = fake(actions=[
+        ("click", {"target_id": 1, "reason": "go"}),
+        ("click", {"target_id": 1, "reason": "go again"}),
+        ("task_complete", {"summary": "ok", "reason": "done"}),
+    ])
+    send("start", snap("https://x.com/", SEARCH_PAGE), task="t")
+
+    # The page reloaded before the click ran: the extension skipped it.
+    r = main._run(ClientMessage(type="step", session_id="s1", snapshot=snap("https://x.com/", SEARCH_PAGE),
+                                discarded="the page was reloaded or re-rendered"))
+    prompt = llm.actor_calls[-1][1]["content"][0]["text"]
+    assert "not run: the page changed first (the page was reloaded or re-rendered)" in prompt
+    # Re-choosing the same click is not a loop (it never ran) and needs no retry.
+    assert r.action.type == "click" and r.action.target_id == 1 and len(llm.actor_calls) == 2
+    state = graph.get_state({"configurable": {"thread_id": "s1"}}).values
+    assert state["stuck_level"] == 0
+    assert len(state["recent_fps"]) == 1  # only the click that is now pending
+
+    # The reason doesn't linger: the next normal step is judged as usual.
+    send("step", snap("https://x.com/next", RESULTS_PAGE))
+    prompt = llm.actor_calls[-1][1]["content"][0]["text"]
+    assert "navigated to x.com/next" in prompt
+    assert prompt.count("not run") == 1
+
+
+def test_reply_echoes_request_seq(fake):
+    fake(actions=[("click", {"target_id": 1, "reason": "go"})])
+    r = main._run(ClientMessage(type="start", session_id="s1", task="t", seq=7,
+                                snapshot=snap("https://x.com/", SEARCH_PAGE)))
+    assert r.seq == 7

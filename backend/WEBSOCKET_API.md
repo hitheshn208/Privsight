@@ -52,3 +52,15 @@ The backend works out what changed on its own; `changed_since_last_step` is acce
 | `task_complete` | `summary`, `success?` | show result |
 
 Every action carries a short `reason` for the UI.
+
+## Page changes while the agent is deciding
+
+The page can reload, navigate or re-render between the snapshot and the action.
+
+- **Request numbers.** Any client message may carry `"seq": <int>`. The server echoes it in its reply (also in error replies). The client ignores a reply whose `seq` isn't the one it is waiting for, so a late answer to an older request is never acted on.
+- **Pre-action check (extension only).** Each capture gets a `snapshot_id` that never leaves the extension. Before a `click` / `type_text`, the content script checks that the snapshot is still current (no reload), that the URL is the same apart from the `#fragment`, and that the target element is still attached with the same kind and label (digits ignored, so counters and prices don't count as a change). After two discards in a row, the label check is relaxed.
+- **Discarded actions.** If the check fails, the action is not run. The next `step` carries `"discarded": "<reason>"`. The backend logs the action as not run, doesn't count it as stuck or toward loop detection, and the agent decides again on the fresh snapshot:
+
+```jsonc
+{ "type": "step", "session_id": "abc", "seq": 9, "discarded": "element 12 changed", "snapshot": { ... } }
+```

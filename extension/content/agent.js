@@ -36,6 +36,13 @@
   };
 
   let activeHints = new Map();
+  // Staleness check: what the page looked like when the agent last saw it.
+  // currentSnapshotId changes on every capture and is null in a freshly
+  // loaded page, so an action decided on an older capture (or before a
+  // reload) is detected before it runs. Signatures stay in this page only.
+  let currentSnapshotId = null;
+  let capturedUrl = null;
+  const hintSignatures = new Map();
   let overlayRoot = null;
   let agentTimer = null;
   let isActive = false;
@@ -719,6 +726,8 @@
 
     const humanGate = detectHumanInputGate();
     activeHints.clear();
+    hintSignatures.clear();
+    currentSnapshotId = null; // no valid snapshot until this capture finishes
     const redactor = getRedactor();
 
     // 1. Redact live DOM in-place, keeping track of undo list and scrubbing stats.
@@ -1046,9 +1055,17 @@
     const pageTitle = typeof DOMRedactor !== 'undefined' && typeof DOMRedactor.redactString === 'function'
       ? DOMRedactor.redactString(document.title || '', null, null, await loadProfileMatcher())
       : (document.title || '');
+
+    // Remember each element as it is now (the live DOM is restored by this
+    // point), so executeAction can tell whether the target changed since.
+    activeHints.forEach((el, hint) => hintSignatures.set(hint, elementSignature(el)));
+    capturedUrl = location.href;
+    currentSnapshotId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
     return {
       url: location.href,
       title: pageTitle,
+      snapshot_id: currentSnapshotId,
       sanitized_dom: sanitizedDom,
       sanitized_screenshot_b64: screenshotB64,
       human_gate: humanGate,
@@ -1157,6 +1174,39 @@
       document.removeEventListener('click', humanSubmitClickListener, true);
       humanSubmitClickListener = null;
     }
+  }
+
+  // ─── Staleness Check ─────────────────────────────────────
+  // Cheap identity of an element: kind + label, without digits so counters,
+  // timers and prices ticking inside a button don't count as a change.
+  // Never sent anywhere; only compared inside this page.
+  function elementSignature(el) {
+    const label = el.getAttribute('aria-label') || el.getAttribute('placeholder') ||
+      el.getAttribute('title') || (el.textContent || '').slice(0, 200);
+    return [
+      el.tagName, el.getAttribute('role'), el.getAttribute('type'), el.getAttribute('name'),
+      label.toLowerCase().replace(/\d+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80),
+    ].join('|');
+  }
+
+  const stripHash = (url) => String(url || '').split('#')[0];
+
+  /**
+   * Why this CLICK/TYPE must not run on the page as it is now, or null.
+   * verify === 'loose' skips the label comparison (used after repeated
+   * discards, so an element whose text keeps changing stays clickable).
+   */
+  function staleReason(action) {
+    if (!action.snapshot_id) return null; // caller without staleness support
+    if (action.snapshot_id !== currentSnapshotId) return 'the page was reloaded or re-rendered';
+    if (stripHash(location.href) !== stripHash(capturedUrl)) return 'the page moved to a different URL';
+    const hint = String(action.data_hint);
+    const el = activeHints.get(hint);
+    if (!el || !el.isConnected) return `element ${hint} is no longer on the page`;
+    if (action.verify !== 'loose' && elementSignature(el) !== hintSignatures.get(hint)) {
+      return `element ${hint} changed`;
+    }
+    return null;
   }
 
   // ─── Action Executor Engine ─────────────────────────────
@@ -1290,6 +1340,18 @@
 
     let submittedVia; // TYPE with submit: how the form was actually submitted
     const type = action.type.toUpperCase();
+
+    // The agent decided on an earlier view of the page. If that view is gone
+    // (reload, navigation, target replaced/relabelled), don't act on it: the
+    // side panel discards the action and the agent decides again on a fresh
+    // capture. A few string compares, so this costs well under 1 ms.
+    if (type === 'CLICK' || type === 'TYPE') {
+      const reason = staleReason(action);
+      if (reason) {
+        console.info(`[PrivSight Executor] Skipped stale ${type}: ${reason}`);
+        return { ok: true, actionType: type, stale: true, reason };
+      }
+    }
     console.log(`[PrivSight Executor] Executing action: ${type}`, action);
 
     // Ensure overlay is active during action execution

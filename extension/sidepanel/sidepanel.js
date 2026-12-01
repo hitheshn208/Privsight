@@ -338,6 +338,15 @@
       chrome.tabs.sendMessage(tab.id, { type: 'EXECUTE_ACTION', action }, async (resp) => {
         if (chrome.runtime.lastError) {
           const errMsg = chrome.runtime.lastError.message || '';
+          if (errMsg.includes('Receiving end does not exist')) {
+            // The message never reached a page: the tab reloaded or navigated
+            // before the action ran, so nothing was done. Not a navigation
+            // caused by the action; let the agent decide again.
+            await waitForTabReady(tab.id);
+            await lockPage();
+            resolve({ ok: true, stale: true, reason: 'the page was reloading' });
+            return;
+          }
           if (isNavigationOrBfcacheError(errMsg)) {
             console.debug('[PrivSight Loop] Navigation/bfcache transition detected during action execution. Waiting for new page...');
             await waitForTabReady(tab.id);
@@ -795,6 +804,10 @@
     // Track the previous snapshot's elements so we can compute changed_since_last_step
     let prevElements = [];
     let lastElements = [];  // elements from the most recent snapshot (reused for screenshot calls)
+    // Set when the page changed before the agent's action could run; sent
+    // with the next step so the agent knows it was skipped and decides again.
+    let discardedReason = null;
+    let consecutiveStale = 0;
     // Per-type redaction counts for the dashboard (keys match redactor.js stats).
     // Each distinct value counts once per session: every step re-captures the
     // page, so summing per-capture counts multiplied the same items by the
@@ -951,7 +964,9 @@
           step: stepCount,
           changedSinceLastStep,
           page: { url: capturedState.url, title: capturedState.title },
+          discarded: discardedReason,
         };
+        discardedReason = null;
 
         const agentT0 = performance.now();
         let turnResponse = await AgentBackendClient.postTurn(turnPayload);
@@ -1018,18 +1033,27 @@
         // ── STEP C: Handle Action Type ──
         let execResult = null;
         const actT0 = performance.now();
+        // Tie element actions to the capture they were decided on, so the
+        // content script can refuse them if the page changed meanwhile. After
+        // two discards in a row, only require the same page + element (not an
+        // identical label), so a constantly-changing element can't stall us.
+        const guardedAction = {
+          ...turnResponse,
+          snapshot_id: capturedState.snapshot_id || null,
+          verify: consecutiveStale >= 2 ? 'loose' : 'strict',
+        };
         switch (turnResponse.type) {
           case 'CLICK': {
             updateAgentStatus('executing');
             renderActivity('executing', `Clicking element [Hint: ${turnResponse.data_hint || 'N/A'}]...`);
-            execResult = await executeTabAction(turnResponse);
+            execResult = await executeTabAction(guardedAction);
             break;
           }
 
           case 'TYPE': {
             updateAgentStatus('executing');
             renderActivity('executing', `Typing into element [Hint: ${turnResponse.data_hint || 'N/A'}]...`);
-            execResult = await executeTabAction(turnResponse);
+            execResult = await executeTabAction(guardedAction);
             break;
           }
 
@@ -1092,6 +1116,14 @@
             console.warn(`[PrivSight Loop] Unknown action type: ${turnResponse.type}`);
         }
 
+        if (execResult?.stale) {
+          // Nothing was done on the page. Re-read it and let the agent decide again.
+          discardedReason = execResult.reason || 'the page changed';
+          consecutiveStale += 1;
+          renderActivity('reading_page', `Page changed while the agent was deciding (${discardedReason}). Re-reading the page...`);
+        } else {
+          consecutiveStale = 0;
+        }
         if (execResult?.navigated) {
           renderActivity('reading_page', 'Page navigated. Continuing agent loop on new page...');
         }

@@ -47,6 +47,13 @@ class ClientMessage(BaseModel):
     snapshot: Optional[ClientSnapshot] = None
     # Only populated in reply to a read_page action.
     page_text: Optional[str] = None
+    # Request number, echoed back so the client can drop a late reply to an
+    # older request instead of acting on it.
+    seq: Optional[int] = None
+    # Set on a step when the extension did NOT run the previous action because
+    # the page changed (reload / navigation / target element changed) while
+    # the agent was deciding. The value is a short reason.
+    discarded: Optional[str] = None
 
 
 ActionType = Literal[
@@ -80,3 +87,4 @@ class AgentResponse(BaseModel):
     status: Literal["running", "done", "failed"]
     action: Optional[AgentAction] = None
     summary: Optional[str] = None
+    seq: Optional[int] = None

@@ -18,6 +18,8 @@ class AgentState(TypedDict, total=False):
     # Latest client input, set by the API layer before each invoke.
     snapshot: Optional[dict]
     incoming: Literal["start", "step", "screenshot", "page_text"]
+    # Why the extension skipped the last action (page changed first), or None.
+    discarded: Optional[str]
 
     plan: list[PlanStep]
     plan_idx: int

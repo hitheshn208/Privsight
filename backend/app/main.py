@@ -46,6 +46,7 @@ def _initial_state(msg: ClientMessage) -> dict:
         "pending_action": None,
         "summary": None,
         "usage": {},
+        "discarded": None,
     }
 
 
@@ -108,7 +109,8 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
             _delete_session(msg.session_id)
         graph_input = {**_initial_state(msg), "snapshot": snapshot, "incoming": "start"}
     else:
-        graph_input = {"incoming": msg.type}
+        # Always set, so a reason from an earlier turn never lingers in state.
+        graph_input = {"incoming": msg.type, "discarded": msg.discarded if msg.type == "step" else None}
         if snapshot:
             graph_input["snapshot"] = snapshot
         if msg.type == "screenshot":
@@ -122,6 +124,7 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
         status=result.get("status", "failed"),
         action=result.get("pending_action"),
         summary=result.get("summary"),
+        seq=msg.seq,
     )
 
 
@@ -162,7 +165,7 @@ async def websocket_task(websocket: WebSocket):
                 break
 
             if msg.type in ("start", "step", "screenshot") and not msg.snapshot:
-                await websocket.send_json({"error": f"snapshot is required for {msg.type}"})
+                await websocket.send_json({"error": f"snapshot is required for {msg.type}", "seq": msg.seq})
                 continue
 
             try:
@@ -175,7 +178,7 @@ async def websocket_task(websocket: WebSocket):
             except Exception as exc:
                 log.exception("agent turn failed for session %s", msg.session_id)
                 await websocket.send_json(
-                    {"session_id": msg.session_id, "status": "failed", "summary": f"Backend error: {exc}"}
+                    {"session_id": msg.session_id, "status": "failed", "summary": f"Backend error: {exc}", "seq": msg.seq}
                 )
     except WebSocketDisconnect:
         pass

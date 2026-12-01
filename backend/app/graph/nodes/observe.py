@@ -63,6 +63,16 @@ def observe(state: dict) -> dict:
     )
 
     last = state.get("last_action")
+    if state.get("incoming") == "step" and last and state.get("discarded"):
+        # The page changed before the action ran (reload, navigation, or the
+        # target element changed), so the extension skipped it. Nothing was
+        # done: record that, don't count it as stuck, and take it back out of
+        # loop detection. The actor then decides again on this fresh page.
+        reason = str(state["discarded"])[:120]
+        update["journal"] = append_journal(state, f"{last['desc']} → not run: the page changed first ({reason}); decide again")
+        update["last_action"] = None
+        update["recent_fps"] = state.get("recent_fps", [])[:-1]
+        return update
     if state.get("incoming") == "step" and last:
         outcome, progressed = _classify(last, url, page_sig, element_hashes(elements))
         update["journal"] = append_journal(state, f"{last['desc']} → {outcome}")
