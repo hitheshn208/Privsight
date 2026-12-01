@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cz-whackiest"
+version = "0.1.0"
+description = "Commitizen plugin that classifies staged changes into wHACKiest prefixes with an LLM"
+requires-python = ">=3.10"
+dependencies = ["commitizen>=3.0", "openai>=1.0", "python-dotenv>=1.0"]
+
+[project.entry-points."commitizen.plugin"]
+cz_whackiest = "cz_whackiest.plugin:WhackiestCz"
+
+[tool.setuptools]
+packages = ["cz_whackiest"]
