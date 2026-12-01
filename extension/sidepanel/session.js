@@ -172,11 +172,24 @@
 
   const WS_URL = 'ws://localhost:8000/ws/task';
 
+  /** "https://www.amazon.in/orders?x=1" -> "www.amazon.in"; anything that isn't a web page -> null. */
+  function hostOnly(value) {
+    try {
+      const url = new URL(String(value || ''));
+      return /^https?:$/.test(url.protocol) && url.hostname ? url.hostname.toLowerCase() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /**
    * Normalise a raw WS response into the internal action shape sidepanel.js uses.
    */
   function normaliseBackendResponse(raw) {
     if (!raw || typeof raw !== 'object') throw new Error('Backend returned an invalid response');
+    // The server refused the message (e.g. invalid fields): stop instead of
+    // carrying on as if an empty action had been returned
+    if (raw.error && !raw.action && !raw.status) throw new Error(`Backend rejected the request: ${String(raw.error).slice(0, 200)}`);
     const action = raw.action || {};
     const backendType = String(action.type || '').toLowerCase();
     const TYPE_MAP = {
@@ -188,6 +201,8 @@
       request_review:      'REQUEST_REVIEW',
       check_calendar:      'CHECK_CALENDAR',
       add_calendar_event:  'ADD_CALENDAR_EVENT',
+      observe_page:        'OBSERVE',
+      ask_user:            'ASK_USER',
       open_url:            'NAVIGATE',
       go_back:             'GO_BACK',
       read_page:           'READ_PAGE',
@@ -444,9 +459,32 @@
       return normaliseBackendResponse(raw);
     },
 
+    /**
+     * Planning-only start: the prompt and the bare host of the current tab
+     * ("amazon.in"), no page content. The backend plans and replies with
+     * observe_page (send the page next) or a first action that needs no page
+     * (open_url / new_tab). The page follows with postTaskStep.
+     */
+    async postTaskPlan({ sessionId, task, domain, memories, calendarConnected, clientNow, timeZone }) {
+      if (!sessionId) throw new Error('postTaskPlan: sessionId is required');
+      if (_activeWsSession) { _activeWsSession.stop(); _activeWsSession = null; }
+      const session = new AgentWebSocketSession(sessionId, task || '');
+      await session.connect();
+      _activeWsSession = session;
+      const message = { type: 'start', session_id: String(sessionId), task: String(task || '') };
+      const host = hostOnly(domain);
+      if (host) message.domain = host;
+      if (Array.isArray(memories) && memories.length) message.memories = memories.slice(0, 5).map(String);
+      if (calendarConnected) message.calendar_connected = true;
+      if (clientNow) message.client_now = String(clientNow);
+      if (timeZone) message.time_zone = String(timeZone);
+      const raw = await session.sendAndReceive(message);
+      return normaliseBackendResponse(raw);
+    },
+
     // discarded: why the previous action was NOT run (the page changed before
     // it could be), so the backend records it as skipped, not as a no-op.
-    async postTaskStep({ sessionId, task, step, elements, changedSinceLastStep, screenshotAvailable, page, discarded, reviewOutcome, toolResult, calendarConnected, clientNow }) {
+    async postTaskStep({ sessionId, task, step, elements, changedSinceLastStep, screenshotAvailable, page, discarded, reviewOutcome, toolResult, calendarConnected, clientNow, userReply }) {
       if (!sessionId)        throw new Error('postTaskStep: sessionId is required');
       if (!_activeWsSession) throw new Error('postTaskStep: no active WebSocket -- call postTaskStart first');
       const effectiveTask = String(task || (_activeWsSession ? _activeWsSession.task : '') || '');
@@ -458,6 +496,8 @@
       if (reviewOutcome === 'reviewed' || reviewOutcome === 'declined') message.review_outcome = reviewOutcome;
       // Calendar result of the previous action (busy times / added / declined)
       if (toolResult) message.tool_result = String(toolResult).slice(0, 2000);
+      // The user's chat answer to the agent's ask_user question
+      if (userReply) message.user_reply = String(userReply).slice(0, 1000);
       if (calendarConnected) message.calendar_connected = true;
       if (clientNow) message.client_now = String(clientNow);
       const raw = await _activeWsSession.sendAndReceive(message);
@@ -504,7 +544,7 @@
       }));
     },
 
-    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page, discarded, memories, reviewOutcome, toolResult, calendarConnected, clientNow, timeZone }) {
+    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page, discarded, memories, reviewOutcome, toolResult, calendarConnected, clientNow, timeZone, userReply }) {
       if (!sessionId) throw new Error('postTurn: sessionId is required');
       const elements = this.toBackendElements(sanitizedDom);
       const stepIndex = typeof step === 'number' ? step : 0;
@@ -512,7 +552,7 @@
       if (stepIndex === 0) {
         return this.postTaskStart({ sessionId, task: taskGoal || '', elements, screenshotAvailable, page, memories, calendarConnected, clientNow, timeZone });
       } else {
-        return this.postTaskStep({ sessionId, task: taskGoal || '', step: stepIndex, elements, changedSinceLastStep: changedSinceLastStep || [], screenshotAvailable, page, discarded, reviewOutcome, toolResult, calendarConnected, clientNow });
+        return this.postTaskStep({ sessionId, task: taskGoal || '', step: stepIndex, elements, changedSinceLastStep: changedSinceLastStep || [], screenshotAvailable, page, discarded, reviewOutcome, toolResult, calendarConnected, clientNow, userReply });
       }
     },
 

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -19,6 +20,15 @@ app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 agent_graph, checkpointer = build_graph()
+
+
+_DOMAIN = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$|^localhost$")
+
+
+def _clean_domain(value: str | None) -> str:
+    """A bare host name ("amazon.in") or ''. Never a path, query or anything else."""
+    host = str(value or "").strip().lower().rstrip(".")
+    return host if _DOMAIN.match(host) else ""
 
 
 def _initial_state(msg: ClientMessage) -> dict:
@@ -48,6 +58,10 @@ def _initial_state(msg: ClientMessage) -> dict:
         "title": "",
         "elements": [],
         "page_sig": "",
+        "page_pending": False,
+        "chat_only": False,
+        "user_reply": None,
+        "questions_asked": 0,
         "screenshot_available": False,
         "last_action": None,
         "recent_fps": [],
@@ -97,6 +111,15 @@ def _session_exists(session_id: str) -> bool:
         return True  # unknown: clear it to be safe
 
 
+def _session_known(session_id: str) -> bool:
+    """True when this session has a started task in the checkpoint."""
+    try:
+        snapshot = agent_graph.get_state({"configurable": {"thread_id": session_id}})
+    except Exception:
+        return True   # can't tell (e.g. Redis hiccup): let the graph try
+    return bool(snapshot and snapshot.values and snapshot.values.get("task") is not None)
+
+
 def _run(msg: ClientMessage) -> AgentResponse:
     started = time.perf_counter()
     reset_turn_llm_ms()
@@ -123,7 +146,24 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
             _delete_session(msg.session_id)
         graph_input = {**_initial_state(msg), "snapshot": snapshot, "incoming": "start"}
         graph_input["long_memory"] = [m.strip()[:200] for m in msg.memories if m and m.strip()][:5]
+        if snapshot is None:
+            # Planning-only start: the prompt (+ bare domain) now, the page on the next step
+            domain = _clean_domain(msg.domain)
+            graph_input["page_pending"] = True
+            graph_input["url"] = f"https://{domain}/" if domain else ""
     else:
+        if not _session_known(msg.session_id):
+            # No `start` for this session: the server was restarted mid-task
+            # (in-memory sessions) or the session expired. Don't run the graph
+            # on empty state; tell the extension to start again.
+            log.warning("message type=%s for unknown session %s", msg.type, msg.session_id[:8])
+            return AgentResponse(
+                session_id=msg.session_id,
+                status="failed",
+                action=None,
+                summary="This task's session ended on the server (it was restarted or the session expired). Please start the task again.",
+                seq=msg.seq,
+            )
         # Always set, so a reason from an earlier turn never lingers in state.
         graph_input = {
             "incoming": msg.type,
@@ -132,6 +172,7 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
             "review_outcome": msg.review_outcome,
             # Always set too: a calendar result is noted exactly once
             "tool_result": (msg.tool_result or "").strip()[:2000] or None,
+            "user_reply": (msg.user_reply or "").strip()[:1000] or None,
         }
         if msg.calendar_connected:
             graph_input["calendar_connected"] = True
@@ -194,7 +235,8 @@ async def websocket_task(websocket: WebSocket):
                 await websocket.send_json({"session_id": msg.session_id, "status": "stopped"})
                 break
 
-            if msg.type in ("start", "step", "screenshot") and not msg.snapshot:
+            # `start` may come without a page: the planning-only first call
+            if msg.type in ("step", "screenshot") and not msg.snapshot:
                 await websocket.send_json({"error": f"snapshot is required for {msg.type}", "seq": msg.seq})
                 continue
 

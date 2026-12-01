@@ -68,4 +68,8 @@ class AgentState(TypedDict, total=False):
     time_zone: Optional[str]         # user's IANA time zone
     calendar_calls: list[str]        # "check:<from>:<to>" / "add", to limit repeats
     tool_result: Optional[str]       # calendar result from the extension, set by the API layer for one turn
+    page_pending: bool               # planning-only start: no page seen yet (cleared by the first snapshot)
+    chat_only: bool                  # answered directly by the planner (greeting / small talk): nothing to remember
+    user_reply: Optional[str]        # answer to ask_user, set by the API layer for one turn
+    questions_asked: int             # ask_user calls this task (max 3)
     usage: dict

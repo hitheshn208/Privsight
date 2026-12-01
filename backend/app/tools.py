@@ -63,10 +63,19 @@ TOOLS = [
     ),
     _tool(
         "request_user_input",
-        "Pause and let the human fill a login, signup, OTP, payment, consent or other PII form themselves. "
+        "ONLY for a form ON THE WEB PAGE that the human must fill in themselves (login, signup, OTP, payment, "
+        "consent or other personal-data fields), then submit. Never for questions to the user: use ask_user. "
         "Never invent passwords, OTPs, emails, phone numbers or addresses.",
-        {"message": {"type": "string", "description": "Short instruction shown to the user."}},
+        {"message": {"type": "string", "description": "Short instruction about what to fill in on the page."}},
         ["message"],
+    ),
+    _tool(
+        "ask_user",
+        "Ask the user a short question in the PrivSight chat (a choice between options, a missing detail such as "
+        "size, date or budget) and wait for their typed reply, which arrives in NOTES. Not for filling forms on "
+        "the page (request_user_input) and never for asking them to reveal redacted values.",
+        {"question": {"type": "string", "description": "One short, clear question."}},
+        ["question"],
     ),
     _tool(
         "request_review",

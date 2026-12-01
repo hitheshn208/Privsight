@@ -185,8 +185,11 @@
         case 'ISLAND_SUBMIT':
         case 'ISLAND_UPDATE': {
           const text = String(message.prompt || '').trim();
+          // The agent asked a question in the chat (ask_user): this is the answer
+          if (run && run.replyResolver && type === 'ISLAND_SUBMIT') {
+            if (text) run.replyResolver(text);
           // Typing while a task runs changes its goal instead of starting a new one
-          if (run) queueTaskUpdate(text);
+          } else if (run) queueTaskUpdate(text);
           else if (type === 'ISLAND_SUBMIT') startAgent(text, tab);
           sendResponse({ ok: true });
           return;
@@ -532,11 +535,12 @@
 
   async function pauseForHumanInput(r, instruction) {
     const tabId = r.tabId;
-    const title = 'Your input is needed';
+    // A form on the WEBSITE (login, OTP, payment). Chat questions use ask_user / askInChat.
+    const title = '✍️ Fill this in on the website';
     const urlBefore = (await tabGet(tabId))?.url || '';
     let result;
 
-    setStatus('Waiting for you');
+    setStatus('Waiting for you to fill in the page');
     await setUserInteractiveMode(r, true);
 
     const resultPromise = waitForHumanFormSubmission(r, tabId);
@@ -568,6 +572,11 @@
     if (!r || ui.phase !== 'ask' || !ui.ask) return;
     if (ui.ask.kind === 'review') {
       if (r.reviewAskResolver) r.reviewAskResolver(answer === 'yes' || answer === 'ok');
+      return;
+    }
+    if (ui.ask.kind === 'question') {
+      // Only Stop is a button; the answer comes from the chat box (ISLAND_SUBMIT)
+      if (answer === 'stop' && r.replyResolver) r.replyResolver(null);
       return;
     }
     if (ui.ask.kind === 'google' || ui.ask.kind === 'calendar') {
@@ -955,6 +964,45 @@
     });
   }
 
+  // ── ask_user: a question in the chat, answered by typing ────
+  /** Shows the agent's question in the island; resolves with the typed answer, or null on Stop. */
+  function askInChat(r, question) {
+    addMessage('agent', question);
+    return new Promise((resolve) => {
+      r.replyResolver = (text) => {
+        r.replyResolver = null;
+        ui.ask = null;
+        if (text) addMessage('user', text);
+        if (!r.aborted) ui.phase = 'working';
+        publish();
+        resolve(text == null ? null : String(text).slice(0, 1000));
+      };
+      setStatus('Waiting for your answer');
+      showAsk({ kind: 'question', title: 'PrivSight has a question', text: question });
+    });
+  }
+
+  // ── Planning call (prompt + bare domain, no page) ───────────
+  const withTimeout = (promise, ms, fallback) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
+
+  async function startPlanning(r, taskGoal, backendTask) {
+    // Both are local and quick; capped so they never hold up the plan
+    const [cal, memories] = await Promise.all([
+      self.PrivSightGoogle ? withTimeout(self.PrivSightGoogle.status().catch(() => ({})), 1500, {}) : {},
+      memoryStore ? withTimeout(memoryStore.pick(taskGoal, r.startUrl).catch(() => []), 1500, []) : [],
+    ]);
+    r.calendarConnected = Boolean(cal && cal.connected);
+    return AgentBackendClient.postTaskPlan({
+      sessionId: r.sessionId,
+      task: backendTask,
+      domain: r.startUrl,   // reduced to the bare host by the client; no path, query or page content
+      memories,
+      calendarConnected: r.calendarConnected,
+      clientNow: localIsoNow(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  }
+
   // ── Google Calendar (background/google.js) ──────────────────
   /** The user's local time as ISO 8601 with offset, e.g. 2026-12-02T14:03:00+05:30. */
   function localIsoNow(d = new Date()) {
@@ -1100,6 +1148,8 @@
       reviewOutcome: null, reviewResolver: null, reviewAskResolver: null,
       // Google Calendar: result of the last calendar action, sent with the next step
       toolResult: null, calendarConnected: false, googleAskResolver: null,
+      // ask_user: the user's typed answer, sent with the next step
+      userReply: null, replyResolver: null,
     };
     reviewArmedNext = false;
     // Review may come up on this task: start loading the name finder now
@@ -1187,6 +1237,13 @@
       await lockPage(r);
       applySessionMessage({ type: 'SESSION_START', sessionId: r.sessionId, tabId: r.tabId, taskGoal, domain });
 
+      // ── Planning call: the prompt (+ the bare domain) only, no page. The
+      // first page capture below runs while the planner thinks; that page is
+      // sent only once the plan is back and asks for it (observe_page), and
+      // never if the plan first opens another site.
+      let planPromise = startPlanning(r, taskGoal, backendTask);
+      planPromise.catch(() => {});   // awaited below; avoid an unhandled-rejection warning meanwhile
+
       while (!isComplete && !r.aborted) {
         if (turnCount >= MAX_SAFETY_TURNS) {
           addMessage('agent', `Safety limit reached (${MAX_SAFETY_TURNS} steps). Stopping automation to protect your session.`, 'error');
@@ -1195,13 +1252,13 @@
         }
 
         // ── STEP A: capture sanitized DOM + redacted screenshot ──
-        setStatus(`Step ${stepCount + 1}: scanning the page`);
+        setStatus(planPromise ? 'Planning the task' : `Step ${stepCount + 1}: scanning the page`);
         const stepT0 = performance.now();
         const timing = {};
         // Opt-in review: the user picks what the AI may see on this step
         const stepReview = await maybeReview(r);
         if (r.aborted) break;
-        setStatus(`Step ${stepCount + 1}: scanning the page`);
+        setStatus(planPromise ? 'Planning the task' : `Step ${stepCount + 1}: scanning the page`);
         const capturedState = takePlaceholders(r, await captureTabState(r, 2, stepReview.review));
         timing.captureMs = Math.round(performance.now() - stepT0);
         if (r.aborted) break;
@@ -1308,22 +1365,34 @@
           discarded: discardedReason,
           reviewOutcome: r.reviewOutcome,
           toolResult: r.toolResult,
+          userReply: r.userReply,
           clientNow: localIsoNow(),
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         };
         r.reviewOutcome = null;
         r.toolResult = null;
-        if (stepCount === 0 && self.PrivSightGoogle) {
-          r.calendarConnected = Boolean((await self.PrivSightGoogle.status().catch(() => ({}))).connected);
-        }
+        r.userReply = null;
         turnPayload.calendarConnected = r.calendarConnected;
-        if (stepCount === 0 && memoryStore) {
-          turnPayload.memories = await memoryStore.pick(taskGoal, capturedState.url || r.startUrl).catch(() => []);
-        }
         discardedReason = null;
 
         const agentT0 = performance.now();
-        let turnResponse = applyTurnResponse(await AgentBackendClient.postTurn(turnPayload));
+        let turnResponse;
+        if (planPromise) {
+          // First turn: wait for the plan (made from the prompt only)
+          setStatus('Planning the task');
+          turnResponse = applyTurnResponse(await planPromise);
+          planPromise = null;
+          if (r.aborted) break;
+          if (turnResponse.type === 'OBSERVE' && !turnResponse.is_complete && !turnResponse.is_failed) {
+            // The plan is ready: now send the page captured meanwhile
+            stepCount = Math.max(stepCount, 1);
+            turnPayload.step = stepCount;
+            setStatus(`Step ${stepCount}: thinking`);
+            turnResponse = applyTurnResponse(await AgentBackendClient.postTurn(turnPayload));
+          }
+        } else {
+          turnResponse = applyTurnResponse(await AgentBackendClient.postTurn(turnPayload));
+        }
         if (r.aborted) break;
 
         // Screenshots and page text are sent only on request, against the same
@@ -1411,6 +1480,21 @@
               r.reviewOutcome = 'declined';
               addMessage('agent', 'OK, everything stays redacted.', 'stopped');
             }
+            break;
+          }
+          case 'OBSERVE':
+            break;   // nothing to do: the next step sends the page
+          case 'ASK_USER': {
+            // A question in the chat (not a form on the page): wait for the typed answer
+            const reply = await askInChat(r, turnResponse.text || 'Could you tell me a bit more?');
+            if (r.aborted) break;
+            if (reply === null) {
+              await AgentBackendClient.deleteSession(r.sessionId);
+              addMessage('agent', 'Task stopped.', 'stopped');
+              r.aborted = true;
+              break;
+            }
+            r.userReply = reply;
             break;
           }
           case 'CHECK_CALENDAR':
@@ -1528,6 +1612,7 @@
     if (r.reviewResolver) r.reviewResolver('cancel');
     if (r.reviewAskResolver) r.reviewAskResolver(false);
     if (r.googleAskResolver) r.googleAskResolver(false);
+    if (r.replyResolver) r.replyResolver(null);
     sendToTab(r.tabId, { type: 'REVIEW_CANCEL' }, 800);
     clearReviewMemory(r);
     ui.review = null;

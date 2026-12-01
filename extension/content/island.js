@@ -245,6 +245,7 @@
         background: rgba(45,212,191,.16); border: 1px solid rgba(45,212,191,.4); color: #99f6e4; vertical-align: 1px; }
       .ask-title { font-weight: 700; font-size: 14.5px; margin: 0 0 6px; color: #fff; }
       .ask-text { margin: 0; color: var(--soft); white-space: pre-wrap; }
+      .ask-hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
       .actions { display: flex; gap: 8px; padding: 0 14px 14px; }
       .actions:empty { display: none; }
       .btn { flex: 1; height: 36px; border-radius: 12px; font: 600 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -666,6 +667,7 @@
     reviewSend: $('.d-review .r-send'),
   };
   const DOCK_PLACEHOLDER = dk.input.placeholder;
+  const CARD_PLACEHOLDER = $('.card textarea')?.placeholder || '';
   const ui = {
     pillInput: $('.pill textarea'),
     pillSend: $('.pill .send'),
@@ -793,7 +795,15 @@
       review: [['yes', 'Yes, let me review', true], ['no', 'No, keep it redacted', false]],
       google: [['yes', 'Connect Google Calendar', true], ['no', 'Skip', false]],
       calendar: [['yes', 'Add to calendar', true], ['no', "Don't add", false]],
+      // A question in the chat: answered in the text box below, so only Stop here
+      question: [['stop', 'Stop', false]],
     }[ask.kind];
+    if (ask.kind === 'question') {
+      const hint = document.createElement('p');
+      hint.className = 'ask-hint';
+      hint.textContent = 'Type your answer in the box below. Nothing needs to be filled in on the website.';
+      textBox.append(hint);
+    }
     if (!yesNo) addFillButton(textBox);
 
     const buttons = yesNo
@@ -858,12 +868,15 @@
 
   function renderCard() {
     const asking = state.phase === 'ask' && state.ask;
+    // A chat question (ask_user) keeps the text box: the answer is typed there
+    const typing = Boolean(asking) && state.ask.kind === 'question';
     ui.body.replaceChildren();
     ui.actions.replaceChildren();
-    ui.compose.hidden = Boolean(asking);
+    ui.compose.hidden = Boolean(asking) && !typing;
     ui.newBtn.hidden = Boolean(asking);
     ui.cardClose.hidden = Boolean(asking);
     ui.hint.hidden = Boolean(asking);
+    if (ui.cardInput) ui.cardInput.placeholder = typing ? 'Type your answer…' : CARD_PLACEHOLDER;
 
     if (asking) renderAsk(state.ask, ui.body, ui.actions);
     else renderMessages(ui.body, ui.body);
@@ -909,8 +922,9 @@
     dk.working.hidden = !working;
     dk.workingText.textContent = state.status || 'Working on this page…';
     // While working, the box stays open: a message changes the running task's goal
-    dk.compose.hidden = Boolean(asking);
-    dk.input.placeholder = working ? 'Change or refine the goal…' : DOCK_PLACEHOLDER;
+    const typing = Boolean(asking) && state.ask.kind === 'question';
+    dk.compose.hidden = Boolean(asking) && !typing;
+    dk.input.placeholder = typing ? 'Type your answer…' : working ? 'Change or refine the goal…' : DOCK_PLACEHOLDER;
     dk.newBtn.hidden = working || Boolean(asking);
     $('.float-btn').hidden = !working;
 
@@ -1122,7 +1136,17 @@
 
   function submit() {
     const prompt = draft.trim();
-    if (!prompt || state.phase === 'ask') return;
+    if (!prompt) return;
+    if (state.phase === 'ask') {
+      // Only a chat question (ask_user) takes a typed answer; the runner shows it
+      if (state.ask?.kind !== 'question') return;
+      draft = '';
+      saveDraft(true);
+      state = { ...state, phase: 'working', ask: null };
+      render();
+      send({ type: 'ISLAND_SUBMIT', prompt });
+      return;
+    }
     if (state.phase === 'working') {
       // Change the running task's goal; the runner re-plans on the next step
       draft = '';
