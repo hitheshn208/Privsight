@@ -1,37 +1,26 @@
 :root {
-  --bg: #07080f;
-  --card: #0f111b;
-  --card-2: #151827;
-  --border: rgba(255, 255, 255, .1);
-  --text: #f4f5fb;
-  --text-2: #a3a9c9;
-  --accent: #818cf8;
-  --teal: #2dd4bf;
-  --grad: linear-gradient(135deg, #818cf8 0%, #a78bfa 48%, #2dd4bf 100%);
+  /* Same black + blue palette as the chat dock (content/island.js) */
+  --bg: #030408;
+  --card: #080b13;
+  --card-2: #0b1019;
+  --border: rgba(147, 197, 253, .13);
+  --text: #f4f7fd;
+  --text-2: rgba(191, 219, 254, .62);
+  --accent: #60a5fa;
+  --teal: #7dd3fc;
+  --grad: linear-gradient(135deg, #8bbdf6 0%, #3b7fe6 50%, #36aee0 100%);
+  --tint: linear-gradient(180deg, rgba(96, 165, 250, .09), rgba(37, 99, 235, .03) 60%, rgba(255, 255, 255, .015));
   --danger: #fb7185;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 18px 40px -20px rgba(0, 0, 0, .6);
+  --shadow: inset 0 1px 0 rgba(191, 219, 254, .07), 0 1px 2px rgba(0, 0, 0, .4), 0 22px 44px -22px rgba(0, 0, 0, .8),
+    0 26px 50px -34px rgba(37, 99, 235, .45);
   color-scheme: dark;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f5f6fb;
-    --card: #ffffff;
-    --card-2: #f6f7fc;
-    --border: rgba(15, 18, 40, .1);
-    --text: #10132a;
-    --text-2: #5a6180;
-    --accent: #6366f1;
-    --danger: #e11d48;
-    --shadow: 0 1px 2px rgba(15, 18, 40, .06), 0 14px 32px -18px rgba(15, 18, 40, .25);
-    color-scheme: light;
-  }
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
+  min-height: 100vh;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -75,7 +64,7 @@ p { margin: 0; color: var(--text-2); }
 .pf-notice {
   display: flex; align-items: center; justify-content: space-between; gap: 14px;
   padding: 12px 14px; border-radius: 14px;
-  background: rgba(129, 140, 248, .12); border: 1px solid rgba(129, 140, 248, .35);
+  background: rgba(96, 165, 250, .1); border: 1px solid rgba(147, 197, 253, .3);
 }
 .pf-notice p { color: var(--text); font-size: 13px; }
 
@@ -129,12 +118,12 @@ p { margin: 0; color: var(--text-2); }
 /* Saved logins */
 .pf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pf-item {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 14px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px;
   padding: 12px 14px; border-radius: 14px; background: var(--card-2); border: 1px solid var(--border);
   animation: rise .2s ease;
 }
 .pf-item { transition: border-color .4s, box-shadow .4s; }
-.pf-item.is-current { border-color: rgba(129, 140, 248, .8); box-shadow: 0 0 0 3px rgba(129, 140, 248, .2); }
+.pf-item.is-current { border-color: rgba(96, 165, 250, .8); box-shadow: 0 0 0 3px rgba(96, 165, 250, .2); }
 .pf-mono {
   width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
   font-weight: 750; font-size: 16px; color: #fff; background: var(--grad);
@@ -150,7 +139,7 @@ p { margin: 0; color: var(--text-2); }
   flex: none; width: 28px; height: 28px; border-radius: 8px; border: 0; padding: 0; display: grid; place-items: center;
   background: transparent; color: var(--text-2); cursor: pointer;
 }
-.pf-eye:hover { background: rgba(129, 140, 248, .16); color: var(--text); }
+.pf-eye:hover { background: rgba(96, 165, 250, .16); color: var(--text); }
 .pf-flags { display: flex; gap: 16px; }
 .pf-flag { display: grid; justify-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--text-2); }
 .pf-row-actions { display: flex; gap: 4px; }
@@ -178,6 +167,49 @@ p { margin: 0; color: var(--text-2); }
 @media (max-width: 680px) {
   .pf-fields, .pf-options { grid-template-columns: 1fr; }
   .pf-item { grid-template-columns: auto minmax(0, 1fr); }
-  .pf-flags, .pf-row-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .pf-row-actions { grid-column: 1 / -1; justify-content: flex-start; }
   .pf-row { flex-direction: column; align-items: flex-start; }
 }
+
+/* -- Blue theme (matches the chat dock) ------------------------- */
+/* Soft blue glow rising from the bottom of the page, pale only at the very edge */
+body { isolation: isolate; }
+body::before {
+  content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 26vh; z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, rgba(3, 4, 8, 0) 0%, rgba(3, 21, 43, .4) 35%, rgba(5, 38, 79, .45) 62%,
+    rgba(19, 93, 178, .36) 88%, rgba(108, 160, 222, .3) 100%);
+  transform-origin: 50% 100%; animation: pfGlow 9s ease-in-out infinite alternate;
+}
+@keyframes pfGlow { from { opacity: .75; transform: scaleY(1); } to { opacity: .92; transform: scaleY(1.05); } }
+
+.pf-card { background: var(--tint), var(--card); }
+.pf-card h2, .pf-card h3 { color: #dbeafe; }
+h1 { background: linear-gradient(180deg, #fff 30%, #bfdbfe); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.pf-logo { box-shadow: 0 10px 22px -10px rgba(0, 0, 0, .7), 0 0 0 1px rgba(147, 197, 253, .25), 0 0 24px -6px rgba(59, 130, 246, .5); }
+
+.pf-notice, .vf-note { background: rgba(96, 165, 250, .1); border-color: rgba(147, 197, 253, .3); }
+.pf-editor, .vf-form--inline { background: var(--tint), var(--card-2); }
+.pf-item { background: var(--tint), var(--card-2); }
+.pf-item:hover { border-color: rgba(147, 197, 253, .28); }
+.pf-item.is-current { border-color: rgba(96, 165, 250, .8); box-shadow: 0 0 0 3px rgba(96, 165, 250, .2); }
+.pf-option { background: var(--card); }
+.pf-option:hover { border-color: rgba(147, 197, 253, .28); }
+
+#pf-search, .pf-field input { background: #05080f; border-color: rgba(147, 197, 253, .16); transition: border-color .15s, box-shadow .15s; }
+#pf-search:focus, .pf-field input:focus { outline: none; border-color: rgba(96, 165, 250, .7); box-shadow: 0 0 0 3px rgba(59, 130, 246, .18); }
+#pf-search::placeholder, .pf-field input::placeholder { color: rgba(191, 219, 254, .38); }
+
+.pf-btn { background: rgba(96, 165, 250, .06); border-color: rgba(147, 197, 253, .16); }
+.pf-btn:hover { background: rgba(96, 165, 250, .12); filter: none; }
+.pf-btn--primary { border: 0; background: var(--grad); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 6px 16px -8px rgba(37, 99, 235, .7); }
+.pf-btn--primary:hover { background: var(--grad); filter: brightness(1.08); }
+.pf-btn--ghost { background: transparent; }
+.pf-btn--danger { background: transparent; border-color: rgba(251, 113, 133, .25); }
+.pf-btn--danger:hover { background: rgba(251, 113, 133, .1); }
+
+.pf-mono { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 6px 14px -8px rgba(37, 99, 235, .8); }
+.pf-eye:hover { background: rgba(96, 165, 250, .16); }
+.pf-toggle__slider { background: rgba(148, 163, 184, .28); }
+.pf-toggle input:checked + .pf-toggle__slider { box-shadow: 0 0 10px -2px rgba(59, 130, 246, .7); }
+
+@media (prefers-reduced-motion: reduce) { body::before { animation: none; } }

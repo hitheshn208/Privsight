@@ -5,7 +5,7 @@
 .vf-note, .vf-warn {
   font-size: 12.5px; padding: 9px 12px; border-radius: 11px; color: var(--text);
 }
-.vf-note { background: rgba(129, 140, 248, .12); border: 1px solid rgba(129, 140, 248, .35); }
+.vf-note { background: rgba(96, 165, 250, .1); border: 1px solid rgba(147, 197, 253, .3); }
 .vf-warn { background: rgba(251, 113, 133, .1); border: 1px solid rgba(251, 113, 133, .35); }
 .vf-wide { width: 100%; padding: 11px 16px; font-size: 14px; }
 .vf-form .pf-error { margin: 0; min-height: 0; }
@@ -32,6 +32,7 @@
 .vu-lock {
   width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; margin: 0 0 12px;
   background: var(--grad); color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 10px 22px -10px rgba(37, 99, 235, .9);
 }
 .vu-done { text-align: center; display: grid; gap: 8px; justify-items: center; padding: 12px 0; }
 .vu-done .vu-lock { margin: 0 auto 4px; }
@@ -42,8 +43,8 @@
 .pf-vault-badge {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 650;
 }
-.pf-vault-badge.is-open { background: rgba(45, 212, 191, .14); color: var(--teal); border: 1px solid rgba(45, 212, 191, .4); }
-.pf-vault-badge.is-locked { background: rgba(129, 140, 248, .14); color: var(--accent); border: 1px solid rgba(129, 140, 248, .4); }
+.pf-vault-badge.is-open { background: rgba(125, 211, 252, .12); color: var(--teal); border: 1px solid rgba(125, 211, 252, .4); }
+.pf-vault-badge.is-locked { background: rgba(96, 165, 250, .14); color: var(--accent); border: 1px solid rgba(96, 165, 250, .4); }
 .pf-vault-badge.is-none { background: rgba(251, 113, 133, .12); color: var(--danger); border: 1px solid rgba(251, 113, 133, .4); }
 .pf-vault-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .pf-vault-body:not(:empty) { margin-top: 14px; }

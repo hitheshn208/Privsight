@@ -256,6 +256,10 @@
         box-shadow: 0 2px 6px -2px rgba(0,0,0,.5); }
       .btn.primary:hover { filter: brightness(1.08) saturate(1.1); }
       .btn:disabled { opacity: .55; cursor: default; filter: none; }
+      .btn.fill { width: 100%; margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 8px;
+        background: rgba(96,165,250,.1); border-color: rgba(147,197,253,.3); color: #dbeafe; }
+      .btn.fill:hover { background: rgba(96,165,250,.18); }
+      .btn.fill[hidden] { display: none; }
       .compose { display: flex; align-items: flex-end; gap: 8px; margin: 0 10px 10px; padding: 6px 6px 6px 12px;
         border-radius: 18px; background: rgba(255,255,255,.07); border: 1px solid var(--line);
         transition: border-color .2s, box-shadow .2s; }
@@ -322,7 +326,11 @@
           -28px 0 60px -12px rgba(0,0,0,.55), 0 50px 100px -20px rgba(0,0,0,.7), 0 30px 70px -30px rgba(37,99,235,.55);
       }
       .dock > *:not(.d-glow) { position: relative; z-index: 1; }
-      .d-glow { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; opacity: .86; }
+      .d-glow { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; opacity: .86;
+        transition: opacity .7s ease; }
+      /* Glow is only the welcome screen; once a chat exists the panel is plain black */
+      .dock.has-chat .d-glow { opacity: 0; }
+      .dock.has-chat .d-glow::before, .dock.has-chat .d-glow::after { animation-play-state: paused; }
       .d-glow::before, .d-glow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; will-change: transform, opacity; }
       /* Black fading through navy into blue, pale blue at the very bottom (as in the reference) */
       .d-glow::before { height: 44%; transform-origin: 50% 100%;
@@ -781,6 +789,7 @@
     text.className = 'ask-text';
     text.textContent = ask.text || '';
     textBox.append(title, text);
+    if (ask.kind !== 'review') addFillButton(textBox);
 
     const buttons = ask.kind === 'review'
       ? [['yes', 'Yes, let me review', true], ['no', 'No, keep it redacted', false]]
@@ -794,6 +803,34 @@
       btn.addEventListener('click', () => send({ type: 'ISLAND_ASK', answer }));
       actionBox.append(btn);
     }
+  }
+
+  /**
+   * "Fill my saved login" on a human-input prompt, shown only when this page has
+   * a login form and a saved login for this site (content/credential-autofill.js).
+   * Fills only on a real click; the user still presses the site's Sign in.
+   */
+  function addFillButton(box) {
+    const saved = window.PrivSightSavedLogin;
+    if (!saved) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn fill';
+    btn.hidden = true;
+    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3"/><path d="M16 7l3 3"/><path d="M14 9l2 2"/></svg>';
+    const label = document.createElement('span');
+    label.textContent = 'Fill my saved login';
+    btn.append(label);
+    btn.addEventListener('click', async (e) => {
+      if (!e.isTrusted || btn.disabled) return;
+      btn.disabled = true;
+      label.textContent = 'Filling…';
+      try { await saved.fill(); } catch (_) {}
+      btn.disabled = false;
+      label.textContent = 'Fill my saved login';
+    });
+    box.append(btn);
+    saved.available().then((n) => { if (n > 0 && btn.isConnected) btn.hidden = false; }).catch(() => {});
   }
 
   function renderMessages(container, scroller) {
@@ -849,6 +886,7 @@
 
     dk.body.hidden = false;
     dk.empty.hidden = state.messages.length > 0;
+    layers.dock.classList.toggle('has-chat', state.messages.length > 0);
     if (!dk.empty.hidden) {
       const h = new Date().getHours();
       dk.hello.textContent = h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening';

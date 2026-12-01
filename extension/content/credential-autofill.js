@@ -1,12 +1,12 @@
 /**
  * PrivSight — Saved-login autofill (content/credential-autofill.js)
  *
- * On a login page of a site with saved logins:
- *   - one account with Autofill on  -> filled straight away (no question)
- *   - several accounts              -> the account picker opens on the field
- *   - Autofill off                  -> the PrivSight key in the field opens the picker
- *   - Auto-submit on (that login)   -> the form is submitted once, after a
- *                                      successful fill, if its submit control is clear
+ * Nothing is ever filled on its own, and nothing is ever submitted. A saved
+ * login is filled only after the user clicks:
+ *   - the PrivSight key in the login field (opens the account picker), or
+ *   - "Fill my saved login" on the agent's "Your input is needed" prompt
+ *     (content/island.js calls PrivSightSavedLogin.fill()).
+ * The user then presses the site's own Sign in button.
  *
  * Credentials come from the background worker, which only returns logins
  * saved for this exact origin. Values are typed in with a short animation,
@@ -21,23 +21,19 @@
   if (window.top !== window || !chrome.runtime?.id || !/^https?:$/.test(location.protocol)) return;
 
   const HOST_ID = 'privsight-cred-host';
-  const SUBMIT_COOLDOWN_MS = 8000;
   const TEXT_TYPES = new Set(['text', 'email', 'tel', '']);
   const USER_HINT = /\b(?:user(?:name)?|e-?mail|login|log in|sign in|account|identifier|phone|mobile|userid|user id|loginfmt)\b/i;
   const USER_NAMES = /^(?:identifier|username|user_?name|user|login|login_?id|email|e-?mail|userid|loginfmt|session\[username_or_email\]|j_username)$/i;
-  const SUBMIT_LABEL = /^(?:log ?in|sign ?in|login|signin|continue|next|submit|go|enter)(?:\s*(?:→|›|>))?$/i;
   const PAGE_LOGIN_HINT = /\b(?:log ?in|sign ?in|login|signin|account)\b/i;
 
-  let accounts = null;            // [{ id, username, autofill, autoSubmit }] for this origin (no passwords)
+  let accounts = null;            // [{ id, username }] for this origin (no passwords)
   let vaultLocked = false;        // passwords are encrypted and the vault is locked
   let pendingFill = null;         // account to fill once the vault is unlocked
   let loading = null;
   let current = null;             // the login form found on the page
   let lastAccountId = null;       // account used on this page (two-step logins)
-  let lastSubmitAt = 0;
   let filling = false;
   let userTyping = false;         // the user typed while a fill was running: hands off
-  const handled = new WeakSet();  // fields already auto-processed
   const cleanups = [];
 
   const send = (message) => new Promise((resolve) => {
@@ -114,24 +110,6 @@
     return null;
   }
 
-  function submitControl(login) {
-    const visibleOk = (b) => b && !b.disabled && b.getClientRects().length && b.getAttribute('aria-disabled') !== 'true';
-    if (login.form) {
-      const explicit = Array.from(login.form.querySelectorAll('button[type="submit"], input[type="submit"], input[type="image"], button:not([type])'))
-        .filter(visibleOk);
-      const labelled = explicit.find((b) => SUBMIT_LABEL.test((b.textContent || b.value || '').trim())) || explicit[0];
-      if (labelled) return labelled;
-    }
-    const scope = login.scope;
-    const candidates = Array.from(scope.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"]'))
-      .filter(visibleOk)
-      .filter((b) => {
-        const label = (b.textContent || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
-        return label.length <= 24 && SUBMIT_LABEL.test(label);
-      });
-    return candidates.length === 1 ? candidates[0] : null;   // ambiguous -> not reliable
-  }
-
   // ── Typing with a little flow ───────────────────────────────
   function setNative(el, value) {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -186,7 +164,7 @@
     return false;
   }
 
-  async function fillWith(accountId, login, { allowSubmit }) {
+  async function fillWith(accountId, login) {
     if (filling || !login) return false;
     filling = true;
     userTyping = false;
@@ -214,30 +192,11 @@
       // Something else may touch the fields meanwhile (e.g. PrivSight's own page
       // capture briefly masks form values): repair, and only go on when they hold.
       if (!(await ensureValues(wanted))) return false;
-      fx.toast(login.password || login.username, account.autoSubmit && allowSubmit ? 'Filled — signing you in…' : 'Filled from your saved login');
-
-      if (allowSubmit && account.autoSubmit) {
-        await sleep(450);   // let the page react to the new values first
-        if (await ensureValues(wanted)) submit(login);
-      }
+      fx.toast(login.password || login.username, 'Filled. Press Sign in when ready');
       return true;
     } finally {
       filling = false;
     }
-  }
-
-  /** Submits once. Never when the submit control is unclear, or within the cooldown. */
-  function submit(login) {
-    if (Date.now() - lastSubmitAt < SUBMIT_COOLDOWN_MS) return false;
-    if ((login.password && !login.password.value) || (login.username && !login.username.value)) return false;
-    const control = submitControl(login);
-    if (!control && !login.form) return false;
-    lastSubmitAt = Date.now();
-    if (control) control.click();
-    else if (typeof login.form.requestSubmit === 'function') login.form.requestSubmit();
-    else return false;
-    send({ type: 'CRED_AUTO_SUBMITTED' });
-    return true;
   }
 
   // ── Deciding what to do on this page ────────────────────────
@@ -261,6 +220,7 @@
     return shown.length === 1 ? shown[0] : null;
   }
 
+  /** Shows the PrivSight key in the login field when this site has saved logins. Never fills by itself. */
   async function scan() {
     const login = findLogin();
     current = login;
@@ -268,42 +228,6 @@
     await loadAccounts();
     if (!accounts.length) { hideKey(); return; }
     showKey(login.username || login.password);
-
-    const field = login.password || login.username;
-    if (handled.has(field)) return;
-    handled.add(field);
-
-    // The user already typed a password, or a different username: leave it alone
-    // (the key in the field still offers the picker)
-    if (login.password && login.password.value) return;
-    if (login.kind === 'username' && login.username.value) return;
-    if (!accounts.some((a) => a.autofill)) return;
-    // Locked vault: offer "Unlock to fill" on the field (the unlock itself
-    // happens in PrivSight's own window, never on this page)
-    if (vaultLocked) {
-      openPicker(login);
-      return;
-    }
-
-    let candidates = accounts;
-    if (login.kind === 'full' && login.username.value.trim()) {
-      // Username pre-filled by the site ("remember me"): only that account's password
-      const typedName = login.username.value.trim().toLowerCase();
-      candidates = accounts.filter((a) => a.username && a.username.trim().toLowerCase() === typedName);
-      if (candidates.length !== 1) return;
-    }
-
-    if (login.kind === 'password') {
-      const account = accountForPasswordStep();
-      if (account?.autofill) await fillWith(account.id, login, { allowSubmit: true });
-      else if (!account) openPicker(login);
-      return;
-    }
-    if (candidates.length > 1) {
-      openPicker(login);
-      return;
-    }
-    if (candidates[0].autofill) await fillWith(candidates[0].id, login, { allowSubmit: true });
   }
 
   // Throttled (not debounced): pages that animate constantly still get checked
@@ -330,47 +254,47 @@
       :host { all: initial; }
       * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
       .key { position: fixed; width: 26px; height: 26px; border-radius: 8px; border: 0; padding: 0; display: none;
-        place-items: center; cursor: pointer; color: #fff; background: linear-gradient(135deg, #818cf8, #a78bfa 50%, #2dd4bf);
-        box-shadow: 0 2px 6px -1px rgba(10,12,24,.45); transition: transform .15s; }
+        place-items: center; cursor: pointer; color: #fff; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 3px 10px -3px rgba(37,99,235,.7); transition: transform .15s; }
       .key:hover { transform: scale(1.08); }
-      .key:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+      .key:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
       .picker { position: fixed; width: 290px; display: none; border-radius: 16px; overflow: hidden; color: #f3f4fb;
-        background: linear-gradient(rgba(7,8,15,.96), rgba(7,8,15,.96)) padding-box,
-          linear-gradient(135deg, rgba(129,140,248,.7), rgba(167,139,250,.35) 45%, rgba(45,212,191,.6)) border-box;
+        background: linear-gradient(180deg, rgba(96,165,250,.08), rgba(3,4,8,0) 45%) padding-box, linear-gradient(rgba(3,4,8,.97), rgba(3,4,8,.97)) padding-box,
+          linear-gradient(160deg, rgba(191,219,254,.55), rgba(96,165,250,.25) 45%, rgba(59,130,246,.6)) border-box;
         border: 1px solid transparent; font-size: 13px;
-        box-shadow: 0 1px 2px rgba(15,18,30,.22), 0 16px 34px -12px rgba(15,18,30,.5);
+        box-shadow: inset 0 1px 0 rgba(191,219,254,.1), 0 1px 2px rgba(0,0,0,.3), 0 18px 36px -12px rgba(0,0,0,.6), 0 16px 30px -18px rgba(37,99,235,.5);
         transform-origin: top center; animation: pop .22s cubic-bezier(.3,1.3,.5,1); }
       @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
-      .p-head { padding: 11px 14px 8px; font-size: 11.5px; font-weight: 600; color: #a3a9c9; letter-spacing: .02em; }
+      .p-head { padding: 11px 14px 8px; font-size: 11.5px; font-weight: 600; color: rgba(191,219,254,.62); letter-spacing: .02em; }
       .p-head b { color: #fff; font-weight: 650; }
       .acct { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 14px; border: 0; background: transparent;
         color: inherit; text-align: left; cursor: pointer; font-size: 13px; }
-      .acct:hover, .acct:focus-visible { background: rgba(129,140,248,.16); outline: none; }
+      .acct:hover, .acct:focus-visible { background: rgba(96,165,250,.14); outline: none; }
       .avatar { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12px;
-        color: #fff; background: linear-gradient(135deg, #818cf8, #2dd4bf); }
+        color: #fff; background: linear-gradient(135deg, #8bbdf6, #3b7fe6); }
       .who { flex: 1; min-width: 0; }
       .who b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .who span { font-size: 11px; color: #a3a9c9; }
+      .who span { font-size: 11px; color: rgba(191,219,254,.62); }
       .p-foot { display: block; width: 100%; padding: 9px 14px 11px; border: 0; border-top: 1px solid rgba(255,255,255,.08);
-        background: transparent; color: #a5b4fc; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+        background: transparent; color: #93c5fd; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
       .p-foot:hover { color: #fff; }
       .p-lock { margin: 0 10px 6px; padding: 9px 10px; border-radius: 12px; display: grid; gap: 7px;
-        background: rgba(129,140,248,.12); border: 1px solid rgba(129,140,248,.3); font-size: 12px; color: #c7d2fe; }
+        background: rgba(96,165,250,.1); border: 1px solid rgba(147,197,253,.28); font-size: 12px; color: #dbeafe; }
       .p-unlock { justify-self: start; padding: 6px 12px; border-radius: 9px; border: 0; cursor: pointer; font-size: 12px; font-weight: 650;
-        color: #fff; background: linear-gradient(135deg, #818cf8, #a78bfa 50%, #2dd4bf); }
+        color: #fff; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0); }
       .p-unlock:hover { filter: brightness(1.1); }
-      .p-unlock:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+      .p-unlock:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
       .sweep { position: fixed; pointer-events: none; overflow: hidden; }
       .sweep::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
-        background: linear-gradient(90deg, transparent, rgba(129,140,248,.28), rgba(45,212,191,.3), transparent);
+        background: linear-gradient(90deg, transparent, rgba(96,165,250,.28), rgba(56,189,248,.3), transparent);
         animation: sweep var(--dur, 800ms) cubic-bezier(.45,.05,.35,1) forwards; }
       @keyframes sweep { to { transform: translateX(100%); } }
       .toast { position: fixed; padding: 5px 10px 5px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #fff;
         display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; pointer-events: none;
-        background: rgba(7,8,15,.92); box-shadow: 0 6px 16px -6px rgba(10,12,24,.5);
+        background: rgba(3,4,8,.94); border: 1px solid rgba(147,197,253,.2); box-shadow: 0 6px 16px -6px rgba(0,0,0,.55), 0 6px 14px -8px rgba(37,99,235,.5);
         animation: toast 2.2s ease forwards; }
       .toast i { width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 10px;
-        background: linear-gradient(135deg, #818cf8, #2dd4bf); }
+        background: linear-gradient(135deg, #8bbdf6, #3b7fe6); }
       @keyframes toast { 0% { opacity: 0; transform: translateY(4px); } 12%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-3px); } }
       @media (prefers-reduced-motion: reduce) { .sweep::after, .toast, .picker { animation-duration: .01s !important; } }
     </style>
@@ -455,12 +379,12 @@
       const name = document.createElement('b');
       name.textContent = a.username || '(no username)';
       const meta = document.createElement('span');
-      meta.textContent = a.autoSubmit ? 'Fills and signs in' : 'Fills the form';
+      meta.textContent = 'Fills the form';
       who.append(name, meta);
       row.append(avatar, who);
       row.addEventListener('click', () => {
         if (vaultLocked) { pendingFill = a.id; requestUnlock(); return; }
-        fillWith(a.id, current || login, { allowSubmit: true });
+        fillWith(a.id, current || login);
       });
       picker.append(row);
     }
@@ -497,9 +421,8 @@
     const login = current || findLogin();
     if (!login) return;
     if (id) {
-      loadAccounts().then(() => fillWith(id, login, { allowSubmit: true })).catch(() => {});
+      loadAccounts().then(() => fillWith(id, login)).catch(() => {});
     } else {
-      handled.delete(login.password || login.username);
       scheduleScan(100);
     }
   };
@@ -527,10 +450,10 @@
       setTimeout(() => sweep.remove(), ms + 900);
       try {
         el.animate([
-          { boxShadow: '0 0 0 0 rgba(129,140,248,0)' },
-          { boxShadow: '0 0 0 3px rgba(129,140,248,.45), 0 0 16px rgba(45,212,191,.35)', offset: 0.25 },
-          { boxShadow: '0 0 0 2px rgba(45,212,191,.35)', offset: 0.85 },
-          { boxShadow: '0 0 0 0 rgba(45,212,191,0)' },
+          { boxShadow: '0 0 0 0 rgba(96,165,250,0)' },
+          { boxShadow: '0 0 0 3px rgba(96,165,250,.45), 0 0 16px rgba(56,189,248,.35)', offset: 0.25 },
+          { boxShadow: '0 0 0 2px rgba(56,189,248,.35)', offset: 0.85 },
+          { boxShadow: '0 0 0 0 rgba(56,189,248,0)' },
         ], { duration: ms + 700, easing: 'ease-out' });
       } catch (_) {}
     },
@@ -563,8 +486,8 @@
   listen(window, 'scroll', reposition, true);
   listen(window, 'resize', reposition);
   listen(document, 'pointerdown', onPointerDown, true);
-  // The user typing in the login form wins: stop any fill in progress (no
-  // auto-submit after that) and get the picker out of the way.
+  // The user typing in the login form wins: stop any fill in progress and
+  // get the picker out of the way.
   listen(document, 'input', (e) => {
     if (!e.isTrusted || !(e.target instanceof HTMLInputElement) || !current) return;
     if (e.target === current.username || e.target === current.password) {
@@ -591,6 +514,38 @@
 
   // Login-form detection, shared with content/credential-save.js (same detection, no second copy)
   globalThis.PrivSightLoginForms = Object.freeze({ findLogin, usable });
+
+  // Click-to-fill for the agent's "Your input is needed" prompt (content/island.js).
+  // Content-script world only: page scripts can't see or call this.
+  globalThis.PrivSightSavedLogin = Object.freeze({
+    /** Number of saved logins for this site, when this page shows a login form (else 0). */
+    async available() {
+      const login = findLogin();
+      if (!login) return 0;
+      await loadAccounts();
+      return accounts.length;
+    },
+    /** Fills after a user click: one login -> filled; several -> picker; vault locked -> unlock first. */
+    async fill() {
+      const login = findLogin();
+      current = login;
+      if (!login) return false;
+      await loadAccounts();
+      if (!accounts.length) return false;
+      showKey(login.username || login.password);
+      let account = null;
+      if (login.kind === 'password') account = accountForPasswordStep();
+      else if (login.kind === 'full' && login.username.value.trim()) {
+        const typed = login.username.value.trim().toLowerCase();
+        const same = accounts.filter((a) => a.username && a.username.trim().toLowerCase() === typed);
+        account = same.length === 1 ? same[0] : null;
+      }
+      if (!account && accounts.length === 1) account = accounts[0];
+      if (!account) { openPicker(login); return false; }
+      if (vaultLocked) { pendingFill = account.id; openPicker(login); requestUnlock(); return false; }
+      return fillWith(account.id, login);
+    },
+  });
 
   function start() {
     (document.documentElement || document.body).appendChild(host);

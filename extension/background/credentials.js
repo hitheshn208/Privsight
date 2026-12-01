@@ -17,7 +17,6 @@
  *                           gets { type: 'VAULT_UNLOCKED' } once the vault is open
  *   CRED_MASK_VALUES     -> { ok, values: [...] }   this origin's usernames/passwords, to mask them on its pages
  *   CRED_SCAN_TEXT { text } -> { ok, findings: [{ text, kind, site }] }  saved values already present in `text`
- *   CRED_AUTO_SUBMITTED  -> tells the agent runner a saved login was just submitted on this tab
  *
  * Messages from PrivSight's own extension pages only (vault/unlock.html, profile/profile.html):
  *   VAULT_STATUS / SETUP / UNLOCK / LOCK / CHANGE / RESET / LIST / REVEAL / SAVE / DELETE
@@ -273,9 +272,6 @@
           const text = String(message.text || '').slice(0, 20000);
           return { ok: true, findings: text ? await scanText(text, await loadAll()) : [] };
         }
-        case 'CRED_AUTO_SUBMITTED':
-          global.PrivSightRunner?.noteAutoSubmit?.(sender.tab.id, sender.url);
-          return { ok: true };
         case 'CRED_NOTE_IDENTIFIER': {
           // Email / username step of a two-step login: remembered for its password step
           const username = String(message.username || '').trim().slice(0, 256);

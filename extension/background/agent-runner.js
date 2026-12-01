@@ -516,28 +516,6 @@
     });
   }
 
-  // Saved-login auto-submits (content/credential-autofill.js), per tab. A login
-  // page counts as handled when its saved login was just submitted, even if
-  // that happened a moment before the agent started waiting for it.
-  const AUTO_SUBMIT_GRACE_MS = 8000;
-  const autoSubmits = new Map(); // tabId -> { at, page } (page = origin + path of the login form)
-
-  const pageKey = (url) => {
-    try { const u = new URL(url); return `${u.origin}${u.pathname}`; } catch (_) { return ''; }
-  };
-
-  function noteAutoSubmit(tabId, url) {
-    autoSubmits.set(tabId, { at: Date.now(), page: pageKey(url) });
-    const r = run;
-    if (r && r.tabId === tabId && r.userResumeResolver) r.userResumeResolver('submitted');
-  }
-
-  /** A saved login was just submitted on this tab, from this same page. */
-  function recentlyAutoSubmitted(tabId, url) {
-    const last = autoSubmits.get(tabId);
-    return Boolean(last && Date.now() - last.at < AUTO_SUBMIT_GRACE_MS && last.page && last.page === pageKey(url));
-  }
-
   /**
    * After a form submit, give the page a moment to start leaving (up to 4 s),
    * so the next capture shows the page that comes after the form, not the form.
@@ -558,25 +536,19 @@
     const urlBefore = (await tabGet(tabId))?.url || '';
     let result;
 
-    if (recentlyAutoSubmitted(tabId, urlBefore)) {
-      // The saved login for this site was filled and submitted already
-      autoSubmits.delete(tabId);
-      result = 'submitted';
-    } else {
-      setStatus('Waiting for you');
-      await setUserInteractiveMode(r, true);
+    setStatus('Waiting for you');
+    await setUserInteractiveMode(r, true);
 
-      const resultPromise = waitForHumanFormSubmission(r, tabId);
-      // Watch for the submit immediately; the user may submit without pressing OK.
-      sendToTab(tabId, { type: 'ARM_HUMAN_SUBMIT' });
-      if (!r.aborted) showAsk({ mode: 'input', title, text: instruction });
+    const resultPromise = waitForHumanFormSubmission(r, tabId);
+    // Watch for the submit immediately; the user may submit without pressing OK.
+    sendToTab(tabId, { type: 'ARM_HUMAN_SUBMIT' });
+    if (!r.aborted) showAsk({ mode: 'input', title, text: instruction });
 
-      result = await resultPromise;
-      if (run === r && !r.aborted) {
-        ui.phase = 'working';
-        ui.ask = null;
-        publish();
-      }
+    result = await resultPromise;
+    if (run === r && !r.aborted) {
+      ui.phase = 'working';
+      ui.ask = null;
+      publish();
     }
 
     if (result === 'submitted') {
@@ -1508,5 +1480,5 @@
     });
   }
 
-  global.PrivSightRunner = { toggleIsland, stopAgent, noteAutoSubmit, armReview };
+  global.PrivSightRunner = { toggleIsland, stopAgent, armReview };
 })(self);

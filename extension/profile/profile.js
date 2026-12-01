@@ -6,7 +6,7 @@
  * (VAULT_* messages, accepted from PrivSight's own pages only) to list logins
  * without passwords, reveal one password on request, and save / delete.
  * Adding, editing, revealing and deleting need the vault unlocked.
- * Each login has its own Autofill and Auto-submit settings. Nothing here is logged.
+ * A login is filled only when the user asks (never automatically, never submitted). Nothing here is logged.
  *
  * profile.html?site=https://example.com opens the editor for that site.
  */
@@ -20,7 +20,7 @@
   const SESSION_KEY = 'privsightVaultSession';
   const $ = (id) => document.getElementById(id);
 
-  let creds = [];             // [{ id, origin, username, autofill, autoSubmit, legacy }] (no passwords)
+  let creds = [];             // [{ id, origin, username, legacy }] (no passwords)
   let vault = { exists: false, unlocked: false, legacy: 0, idleMinutes: 15 };
   let editingId = null;       // null = adding
   let query = '';
@@ -99,11 +99,6 @@
     return node;
   }
 
-  function toggle(checked, label, onChange, disabled) {
-    const input = el('input', { type: 'checkbox', checked, disabled, 'aria-label': label, onchange: (e) => onChange(e.target.checked) });
-    return el('label', { className: 'pf-toggle pf-toggle--sm', title: disabled ? LOCKED_HINT : label }, input, el('span', { className: 'pf-toggle__slider' }));
-  }
-
   // ── Vault card ──────────────────────────────────────────────
   function renderVault() {
     const badge = $('pf-vault-badge');
@@ -124,7 +119,7 @@
     } else if (!vault.unlocked) {
       badge.className = 'pf-vault-badge is-locked';
       badge.textContent = '🔒 Locked';
-      text.textContent = 'Unlock to see, add or change saved logins. Autofill asks for the passphrase when it needs it.';
+      text.textContent = 'Unlock to see, add or change saved logins. Filling a login asks for the passphrase when it needs it.';
       mode = 'unlock';
     } else {
       badge.className = 'pf-vault-badge is-open';
@@ -183,11 +178,6 @@
           el('span', { className: 'pf-origin' }, c.origin),
           el('span', { className: 'pf-user' }, c.username || '(no username)'),
           el('span', { className: 'pf-pwrow' }, pw, eye)),
-        el('div', { className: 'pf-flags' },
-          el('div', { className: 'pf-flag' }, el('span', {}, 'Autofill'),
-            toggle(c.autofill !== false, `Autofill for ${hostOf(c.origin)}`, (on) => update(c.id, { autofill: on }, on ? 'Autofill on' : 'Autofill off'), !editable)),
-          el('div', { className: 'pf-flag' }, el('span', {}, 'Auto-submit'),
-            toggle(Boolean(c.autoSubmit), `Auto-submit for ${hostOf(c.origin)}`, (on) => update(c.id, { autoSubmit: on }, on ? 'Auto-submit on' : 'Auto-submit off'), !editable))),
         el('div', { className: 'pf-row-actions' },
           el('button', { type: 'button', className: 'pf-btn pf-btn--ghost pf-btn--sm', disabled: !editable, title: editable ? '' : LOCKED_HINT, onclick: () => openEditor(c) }, 'Edit'),
           el('button', { type: 'button', className: 'pf-btn pf-btn--danger pf-btn--sm', disabled: !editable, title: editable ? '' : LOCKED_HINT, onclick: () => remove(c) }, 'Delete')));
@@ -206,12 +196,6 @@
     render();
     // Hide again after a while
     setTimeout(() => { if (revealed.delete(c.id)) render(); }, 30000);
-  }
-
-  async function update(id, patch, message) {
-    const resp = await send({ type: 'VAULT_SAVE', login: { id, ...patch } });
-    showStatus(resp.ok ? message : vaultError(resp));
-    await refresh();
   }
 
   async function remove(c) {
@@ -244,8 +228,6 @@
     $('pf-password').value = '';
     $('pf-password').required = !c;
     $('pf-password').placeholder = c ? 'Unchanged (type to replace)' : '';
-    $('pf-autofill').checked = c ? c.autofill !== false : true;
-    $('pf-autosubmit').checked = c ? Boolean(c.autoSubmit) : false;
     $('pf-error').textContent = '';
     setPasswordVisible(false);
     $('pf-editor').hidden = false;
@@ -276,7 +258,7 @@
       $('pf-error').textContent = error;
       return;
     }
-    const login = { origin, username, autofill: $('pf-autofill').checked, autoSubmit: $('pf-autosubmit').checked };
+    const login = { origin, username };
     if (editingId) login.id = editingId;
     if (password) login.password = password;
     const resp = await send({ type: 'VAULT_SAVE', login });

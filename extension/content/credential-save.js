@@ -162,10 +162,10 @@
       * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
       .card { position: fixed; top: 16px; right: 16px; width: 330px; max-width: calc(100vw - 32px); display: none;
         border-radius: 20px; padding: 16px; color: #f4f5fb; font-size: 13px; line-height: 1.45;
-        background: linear-gradient(rgba(7,8,15,.96), rgba(7,8,15,.96)) padding-box,
-          linear-gradient(135deg, rgba(129,140,248,.7), rgba(167,139,250,.35) 45%, rgba(45,212,191,.6)) border-box;
+        background: linear-gradient(180deg, rgba(96,165,250,.08), rgba(3,4,8,0) 45%) padding-box, linear-gradient(rgba(3,4,8,.97), rgba(3,4,8,.97)) padding-box,
+          linear-gradient(160deg, rgba(191,219,254,.55), rgba(96,165,250,.25) 45%, rgba(59,130,246,.6)) border-box;
         border: 1px solid transparent;
-        box-shadow: 0 1px 2px rgba(15,18,30,.22), 0 6px 12px -4px rgba(15,18,30,.22), 0 24px 40px -14px rgba(15,18,30,.45);
+        box-shadow: inset 0 1px 0 rgba(191,219,254,.1), 0 1px 2px rgba(0,0,0,.3), 0 8px 16px -6px rgba(0,0,0,.4), 0 26px 44px -14px rgba(0,0,0,.6), 0 22px 40px -24px rgba(37,99,235,.55);
         animation: in .35s cubic-bezier(.3,1.25,.5,1); }
       @keyframes in { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
       .card.out { animation: out .22s ease forwards; }
@@ -173,22 +173,22 @@
       .head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
       .head img { width: 34px; height: 34px; border-radius: 50%; box-shadow: 0 6px 12px -6px rgba(0,0,0,.6); }
       .title { font-weight: 700; font-size: 14px; color: #fff; }
-      .site { font-size: 11.5px; color: #a3a9c9; }
-      .site b { color: #e2e6ff; font-weight: 600; }
-      .rows { display: grid; gap: 6px; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
+      .site { font-size: 11.5px; color: rgba(191,219,254,.62); }
+      .site b { color: #dbeafe; font-weight: 600; }
+      .rows { display: grid; gap: 6px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(180deg, rgba(96,165,250,.09), rgba(37,99,235,.03) 60%, rgba(255,255,255,.015)); border: 1px solid rgba(147,197,253,.14); }
       .row { display: flex; gap: 10px; align-items: baseline; }
-      .row span { flex: none; width: 68px; font-size: 11px; color: #a3a9c9; }
+      .row span { flex: none; width: 68px; font-size: 11px; color: rgba(191,219,254,.62); }
       .row b { min-width: 0; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .row .dots { letter-spacing: .14em; color: #c7d2fe; }
-      .note { display: flex; gap: 6px; align-items: center; margin: 10px 2px 12px; font-size: 11.5px; color: #a3a9c9; }
-      .note svg { flex: none; color: #2dd4bf; }
+      .row .dots { letter-spacing: .14em; color: #bfdbfe; }
+      .note { display: flex; gap: 6px; align-items: center; margin: 10px 2px 12px; font-size: 11.5px; color: rgba(191,219,254,.62); }
+      .note svg { flex: none; color: #7dd3fc; }
       .actions { display: flex; gap: 8px; }
       button { flex: 1; height: 36px; border-radius: 12px; font: 600 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer;
-        border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: #f4f5fb; transition: filter .15s, transform .1s; }
+        border: 1px solid rgba(147,197,253,.16); background: rgba(96,165,250,.06); color: #f4f5fb; transition: filter .15s, transform .1s; }
       button:hover { filter: brightness(1.15); }
       button:active { transform: scale(.98); }
-      button:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
-      .save { border: 0; color: #fff; background: linear-gradient(135deg, #818cf8, #a78bfa 48%, #2dd4bf); box-shadow: 0 2px 6px -2px rgba(0,0,0,.5); }
+      button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+      .save { border: 0; color: #fff; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 6px 16px -8px rgba(37,99,235,.7); }
       @media (prefers-reduced-motion: reduce) { .card, .card.out { animation-duration: .01s !important; } }
     </style>
     <div class="card" role="dialog" aria-modal="false" aria-labelledby="ps-save-title">
