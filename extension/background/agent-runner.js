@@ -16,7 +16,7 @@
  * Loaded with importScripts() from service-worker.js, after
  * shared/trace-store.js and sidepanel/session.js (AgentBackendClient).
  */
-/* global AgentBackendClient, PrivSightTrace, PrivSightMemory, applySessionMessage */
+/* global AgentBackendClient, PrivSightTrace, PrivSightMemory, PrivSightPlaceholders, applySessionMessage */
 (function (global) {
   'use strict';
 
@@ -32,6 +32,8 @@
     'content/pii-config.js',
     'content/credential-autofill.js',
     'content/pii-guard.js',
+    'shared/placeholders.js',
+    'content/review-mode.js',
     'content/agent.js',
     'content/island.js',
     'content/credential-save.js',
@@ -41,7 +43,11 @@
   // phase: 'idle' | 'working' | 'ask' | 'done'
   // shown: the island is on (every tab, like the old side panel) until the user hides it
   // plan: the backend's live todo list; pendingUpdate: a typed goal change is on its way
-  let ui = { shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '', plan: null, pendingUpdate: false, memory: null };
+  // review: the review panel while phase === 'review' (masked labels only, never values)
+  let ui = {
+    shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '', plan: null, pendingUpdate: false, memory: null,
+    review: null, reviewArmed: false, reviewSites: [],
+  };
   let run = null;        // the active task, see startAgent()
   let keepAlive = null;
 
@@ -71,6 +77,7 @@
     return {
       phase: ui.phase, messages: ui.messages, ask: ui.ask, status: ui.status, stats: ui.stats || null,
       plan: ui.plan || null, pendingUpdate: Boolean(ui.pendingUpdate), memory: ui.memory || null,
+      review: ui.phase === 'review' ? ui.review : null, reviewArmed: Boolean(ui.reviewArmed), reviewSites: ui.reviewSites || [],
     };
   }
 
@@ -185,6 +192,18 @@
         }
         case 'ISLAND_MEMORY':
           await handleMemoryMessage(message);
+          sendResponse({ ok: true });
+          return;
+        case 'ISLAND_REVIEW':
+          await handleReviewOp(String(message.op || ''), message.id);
+          sendResponse({ ok: true });
+          return;
+        case 'ISLAND_REVIEW_ARM':
+          armReview();
+          sendResponse({ ok: true });
+          return;
+        case 'ISLAND_REVIEW_SITE':
+          await setReviewSite(String(message.host || ''), Boolean(message.on));
           sendResponse({ ok: true });
           return;
         case 'ISLAND_STOP':
@@ -400,7 +419,7 @@
   }
 
   /** Asks the content script for the sanitized DOM + redacted screenshot. */
-  async function captureTabState(r, retries = 2) {
+  async function captureTabState(r, retries = 2, opts = null) {
     const tab = await tabGet(r.tabId);
     if (!tab?.id || isRestrictedUrl(tab.url)) {
       throw new Error('PrivSight cannot inspect internal browser pages (' + (tab?.url || 'unknown') + '). Please switch to a regular web page.');
@@ -412,7 +431,7 @@
 
     return new Promise((resolve, reject) => {
       function attempt(attemptsLeft) {
-        chrome.tabs.sendMessage(tab.id, { type: 'CAPTURE_STATE' }, (resp) => {
+        chrome.tabs.sendMessage(tab.id, { type: 'CAPTURE_STATE', ...(opts || {}) }, (resp) => {
           if (chrome.runtime.lastError) {
             const errMsg = chrome.runtime.lastError.message || '';
             if (isNavigationOrBfcacheError(errMsg) && attemptsLeft > 0) {
@@ -574,6 +593,10 @@
   function answerAsk(answer) {
     const r = run;
     if (!r || ui.phase !== 'ask' || !ui.ask) return;
+    if (ui.ask.kind === 'review') {
+      if (r.reviewAskResolver) r.reviewAskResolver(answer === 'yes' || answer === 'ok');
+      return;
+    }
     if (answer === 'stop') {
       if (r.userResumeResolver) r.userResumeResolver('stop');
       return;
@@ -744,13 +767,196 @@
   }
 
   /** The page's redacted visible text (READ_PAGE). */
-  async function readTabText(r, maxChars = 6000) {
-    const resp = await sendToTab(r.tabId, { type: 'READ_PAGE', maxChars }, 20000);
+  async function readTabText(r, maxChars = 6000, review = null) {
+    const resp = await sendToTab(r.tabId, { type: 'READ_PAGE', maxChars, ...(review || {}) }, 20000);
     if (!resp?.ok) {
       console.warn('[PrivSight Runner] READ_PAGE failed:', resp?.error || 'no response');
       return '';
     }
+    takePlaceholders(r, resp);
     return resp.text || '';
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // REVIEW MODE (opt-in selective redaction)
+  // ══════════════════════════════════════════════════════════════
+  // Default: every step is fully redacted. Review runs only when the user
+  // armed it (button / Alt+R), the site is on the "always review" list (once
+  // per URL, choices reused on that URL), or the agent asked and the user
+  // said yes. Real values never come here except as placeholder pairs, which
+  // stay in r.placeholders (memory only) to fill in the agent's actions.
+  const REVIEW_SITES_KEY = 'privsight-review-sites';
+  let reviewArmedNext = false;   // armed while no task runs: applies to the next task's first step
+
+  chrome.storage.local.get(REVIEW_SITES_KEY).then((stored) => {
+    ui.reviewSites = Array.isArray(stored?.[REVIEW_SITES_KEY]) ? stored[REVIEW_SITES_KEY] : [];
+  }).catch(() => {});
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes[REVIEW_SITES_KEY]) {
+      ui.reviewSites = Array.isArray(changes[REVIEW_SITES_KEY].newValue) ? changes[REVIEW_SITES_KEY].newValue : [];
+      publish();
+    }
+  });
+
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
+  }
+
+  function isReviewSite(url) {
+    const host = hostOf(url);
+    return Boolean(host) && (ui.reviewSites || []).includes(host);
+  }
+
+  async function setReviewSite(host, on) {
+    const clean = host.replace(/^www\./, '').toLowerCase();
+    if (!clean) return;
+    const sites = new Set(ui.reviewSites || []);
+    if (on) sites.add(clean); else sites.delete(clean);
+    ui.reviewSites = [...sites];
+    await chrome.storage.local.set({ [REVIEW_SITES_KEY]: ui.reviewSites }).catch(() => {});
+    publish();
+  }
+
+  /** "Review before sending" button / Alt+R: review the next step. */
+  function armReview() {
+    if (run) run.reviewArmed = true;
+    else reviewArmedNext = true;
+    ui.reviewArmed = true;
+    ui.shown = true;
+    addMessage('agent', run
+      ? 'Review is on for the next step: you will choose what the AI may see before anything is sent.'
+      : 'Review is on for the first step of your next task.', 'stopped');
+  }
+
+  /** Placeholder pairs from a capture / page read: kept in memory, removed from the object. */
+  function takePlaceholders(r, obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj.placeholders)) {
+      obj.placeholders.forEach(([token, value]) => { if (token && value) r.placeholders.set(token, value); });
+    }
+    delete obj.placeholders;
+    return obj;
+  }
+
+  function reviewRequest(r) {
+    return { review: true, seed: Array.from(r.placeholders.entries()) };
+  }
+
+  /** A copy of the action with [TYPE_N] tokens swapped for the real values (never the original). */
+  function withRealValues(r, action) {
+    if (!r.placeholders.size || typeof PrivSightPlaceholders === 'undefined') return action;
+    const fill = (v) => PrivSightPlaceholders.fillPlaceholders(v, r.placeholders);
+    return { ...action, text: fill(action.text), url: fill(action.url) };
+  }
+
+  function clearReviewMemory(r) {
+    if (!r) return;
+    r.placeholders.clear();
+    const tabIds = new Set([r.tabId, r.startTabId, ...Object.values(r.tabs || {})].filter((id) => id != null));
+    tabIds.forEach((id) => sendToTab(id, { type: 'REVIEW_FORGET', all: true }, 800));
+  }
+
+  // A closed agent tab ends what its placeholders referred to
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    const r = run;
+    if (!r) return;
+    if (tabId === r.tabId || tabId === r.startTabId || Object.values(r.tabs || {}).includes(tabId)) r.placeholders.clear();
+  });
+
+  // Live review state from the page (masked labels only)
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type !== 'REVIEW_STATE' || sender.id !== chrome.runtime.id) return false;
+    if (run && sender.tab?.id === run.tabId && ui.phase === 'review' && message.state) {
+      ui.review = { ...message.state, reason: ui.review?.reason || null };
+      publish();
+    }
+    return false;
+  });
+
+  async function handleReviewOp(op, id) {
+    const r = run;
+    if (!r || ui.phase !== 'review') return;
+    if (op === 'send' || op === 'cancel') {
+      if (r.reviewResolver) r.reviewResolver(op);
+      return;
+    }
+    const resp = await sendToTab(r.tabId, { type: 'REVIEW_OP', op, id: id != null ? String(id) : null }, 3000);
+    if (resp?.state && ui.phase === 'review') {
+      ui.review = { ...resp.state, reason: ui.review?.reason || null };
+      publish();
+    }
+  }
+
+  /** Shows masks on the page and waits for Send / Cancel. Returns 'send' or 'cancel'. */
+  async function runReview(r, reason = null) {
+    await waitForTabReady(r.tabId).catch(() => {});
+    if (r.aborted) return 'cancel';
+    setStatus('Finding personal data to review');
+    const res = await sendToTab(r.tabId, { type: 'REVIEW_START' }, 20000);
+    if (r.aborted) return 'cancel';
+    if (!res?.ok) {
+      addMessage('agent', 'Review mode could not start on this page, so everything stays redacted for this step.', 'error');
+      return 'cancel';
+    }
+    ui.phase = 'review';
+    ui.review = { ...res.state, reason };
+    setStatus('Waiting for your review');
+    publish();
+    const choice = await new Promise((resolve) => { r.reviewResolver = resolve; });
+    r.reviewResolver = null;
+    await sendToTab(r.tabId, { type: choice === 'send' ? 'REVIEW_COMMIT' : 'REVIEW_CANCEL' }, 3000);
+    if (!r.aborted) {
+      ui.phase = 'working';
+      ui.review = null;
+      publish();
+    }
+    if (choice === 'send') r.reviewOutcome = 'reviewed';
+    return choice;
+  }
+
+  /**
+   * Decides whether this step goes through review. Returns
+   * { review: <capture options>|null, oneShot: boolean }.
+   */
+  async function maybeReview(r) {
+    const tab = await tabGet(r.tabId);
+    const url = tab?.url || '';
+    let mode = null;
+    let reason = null;
+    if (r.reviewArmed || r.agentReview) {
+      mode = 'once';
+      reason = r.agentReview ? r.agentReviewReason : null;
+    } else if (isReviewSite(url)) {
+      const st = await sendToTab(r.tabId, { type: 'REVIEW_STATUS' }, 1500);
+      mode = st?.hasDecisions ? 'reuse' : 'site';
+    }
+    r.reviewArmed = false;
+    r.agentReview = false;
+    r.agentReviewReason = null;
+    if (ui.reviewArmed) { ui.reviewArmed = false; publish(); }
+    if (!mode) return { review: null, oneShot: false };
+    if (mode === 'reuse') return { review: reviewRequest(r), oneShot: false };
+    const choice = await runReview(r, reason);
+    if (choice !== 'send') return { review: null, oneShot: false };
+    return { review: reviewRequest(r), oneShot: mode === 'once' };
+  }
+
+  /** The agent asked to see redacted data: Yes / No in the island. */
+  function askAgentReview(r, reason) {
+    return new Promise((resolve) => {
+      r.reviewAskResolver = (yes) => {
+        r.reviewAskResolver = null;
+        ui.ask = null;
+        if (!r.aborted) ui.phase = 'working';
+        publish();
+        resolve(Boolean(yes));
+      };
+      showAsk({
+        kind: 'review',
+        title: 'The agent needs to see some redacted data',
+        text: `${reason || 'It cannot finish this task with the data on this page masked.'}\n\nReview the page and choose what it may see? No keeps everything redacted.`,
+      });
+    });
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -789,7 +995,13 @@
 
     AgentBackendClient.resetRequestTimer();
     // tabs: label -> tabId for multi-tab tasks; activeTab is reported with each capture
-    const r = { sessionId, tabId: tab.id, startTabId: tab.id, startUrl: tab.url, tabs: {}, activeTab: null, groupId: null, aborted: false, userResumeResolver: null };
+    const r = {
+      sessionId, tabId: tab.id, startTabId: tab.id, startUrl: tab.url, tabs: {}, activeTab: null, groupId: null, aborted: false, userResumeResolver: null,
+      // Review mode: token -> real value, memory only (never stored, never sent)
+      placeholders: new Map(), reviewArmed: reviewArmedNext, agentReview: false, agentReviewReason: null,
+      reviewOutcome: null, reviewResolver: null, reviewAskResolver: null,
+    };
+    reviewArmedNext = false;
     run = r;
 
     ui.tabId = tab.id;
@@ -882,7 +1094,11 @@
         setStatus(`Step ${stepCount + 1}: scanning the page`);
         const stepT0 = performance.now();
         const timing = {};
-        const capturedState = await captureTabState(r);
+        // Opt-in review: the user picks what the AI may see on this step
+        const stepReview = await maybeReview(r);
+        if (r.aborted) break;
+        setStatus(`Step ${stepCount + 1}: scanning the page`);
+        const capturedState = takePlaceholders(r, await captureTabState(r, 2, stepReview.review));
         timing.captureMs = Math.round(performance.now() - stepT0);
         if (r.aborted) break;
 
@@ -986,7 +1202,9 @@
           changedSinceLastStep,
           page: { url: capturedState.url, title: capturedState.title, tab: r.activeTab },
           discarded: discardedReason,
+          reviewOutcome: r.reviewOutcome,
         };
+        r.reviewOutcome = null;
         if (stepCount === 0 && memoryStore) {
           turnPayload.memories = await memoryStore.pick(taskGoal, capturedState.url || r.startUrl).catch(() => []);
         }
@@ -1003,7 +1221,7 @@
           if (++infoRequests > 3) throw new Error('The agent requested too much extra information for the same page state.');
           if (turnResponse.type === 'READ_PAGE') {
             setStatus(`Step ${stepCount + 1}: reading the page`);
-            const pageText = await readTabText(r);
+            const pageText = await readTabText(r, 6000, stepReview.review ? reviewRequest(r) : null);
             turnResponse = applyTurnResponse(await AgentBackendClient.postTaskPageText({ sessionId: r.sessionId, pageText }));
           } else {
             const compactScreenshot = await compactScreenshotP;
@@ -1019,6 +1237,8 @@
             }));
           }
         }
+        // A one-off review covers this step only: full redaction again next step
+        if (stepReview.oneShot) sendToTab(r.tabId, { type: 'REVIEW_FORGET' }, 800);
         if (r.aborted) break;
         timing.agentMs = Math.round(performance.now() - agentT0);
 
@@ -1052,7 +1272,7 @@
             // two discards in a row, only require the same page + element (not
             // an identical label), so a constantly-changing element can't stall us.
             execResult = await executeTabAction(r, {
-              ...turnResponse,
+              ...withRealValues(r, turnResponse),
               snapshot_id: capturedState.snapshot_id || null,
               verify: consecutiveStale >= 2 ? 'loose' : 'strict',
             });
@@ -1067,8 +1287,20 @@
             execResult = await executeSwitchTabAction(r, turnResponse);
             break;
           case 'NAVIGATE':
-            execResult = await executeNavigateAction(r, turnResponse);
+            execResult = await executeNavigateAction(r, withRealValues(r, turnResponse));
             break;
+          case 'REQUEST_REVIEW': {
+            const yes = await askAgentReview(r, turnResponse.reasoning || turnResponse.text);
+            if (r.aborted) break;
+            if (yes) {
+              r.agentReview = true;
+              r.agentReviewReason = turnResponse.reasoning || null;
+            } else {
+              r.reviewOutcome = 'declined';
+              addMessage('agent', 'OK, everything stays redacted.', 'stopped');
+            }
+            break;
+          }
           case 'GO_BACK':
           case 'GO_FORWARD':
             execResult = await executeHistoryAction(r, turnResponse.type);
@@ -1136,6 +1368,8 @@
       }
     } finally {
       if (AgentBackendClient.onExchange === onExchange) AgentBackendClient.onExchange = null;
+      // Placeholders and review choices end with the task
+      clearReviewMemory(r);
       // Persist every session that talked to the backend, whatever the outcome
       if (counters.requests + counters.screenshotsCaptured > 0) {
         persistSession({
@@ -1175,6 +1409,11 @@
     stopKeepAlive();
     applySessionMessage({ type: 'SESSION_END' });
     if (r.userResumeResolver) r.userResumeResolver('cancel');
+    if (r.reviewResolver) r.reviewResolver('cancel');
+    if (r.reviewAskResolver) r.reviewAskResolver(false);
+    sendToTab(r.tabId, { type: 'REVIEW_CANCEL' }, 800);
+    clearReviewMemory(r);
+    ui.review = null;
     AgentBackendClient.deleteSession(r.sessionId).catch(() => {});
     ui.phase = 'done';
     ui.ask = null;
@@ -1247,5 +1486,5 @@
     });
   }
 
-  global.PrivSightRunner = { toggleIsland, stopAgent, noteAutoSubmit };
+  global.PrivSightRunner = { toggleIsland, stopAgent, noteAutoSubmit, armReview };
 })(self);

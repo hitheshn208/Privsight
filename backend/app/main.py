@@ -34,6 +34,8 @@ def _initial_state(msg: ClientMessage) -> dict:
         "long_memory": [],
         "tabs": {},
         "active_tab": "main",
+        "review_requests": [],
+        "review_outcome": None,
         "start_url": None,
         "memory": [],
         "journal": [],
@@ -118,7 +120,12 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
         graph_input["long_memory"] = [m.strip()[:200] for m in msg.memories if m and m.strip()][:5]
     else:
         # Always set, so a reason from an earlier turn never lingers in state.
-        graph_input = {"incoming": msg.type, "discarded": msg.discarded if msg.type == "step" else None}
+        graph_input = {
+            "incoming": msg.type,
+            "discarded": msg.discarded if msg.type == "step" else None,
+            # Always set, so an outcome is journaled exactly once
+            "review_outcome": msg.review_outcome,
+        }
         if snapshot:
             graph_input["snapshot"] = snapshot
         if msg.task_update and msg.task_update.strip():

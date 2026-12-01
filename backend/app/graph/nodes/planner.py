@@ -83,7 +83,7 @@ def planner(state: dict, config: RunnableConfig) -> dict:
         # The actor's tokens were spent either way.
         update["usage"] = add_usage(acted.get("usage"), usage)
         if not navigate and not tabbed:
-            for key in ("memory", "status", "summary", "pending_action"):
+            for key in ("memory", "status", "summary", "pending_action", "review_requests"):
                 if key in acted:
                     update[key] = acted[key]
             # The plan stays untouched: subgoal_done referred to the provisional plan.

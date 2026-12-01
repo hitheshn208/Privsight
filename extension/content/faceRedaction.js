@@ -223,8 +223,38 @@
     });
   }
 
+  /**
+   * Review mode: the face boxes only (screenshot pixels), nothing painted.
+   * Same model and decoding as run().
+   */
+  async function detect(base64Image, options = {}) {
+    const { padding = 0 } = options;
+    const session = await getSession(options.modelUrl);
+    const img = await loadImage(base64Image);
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const { tensor, scaleX, scaleY } = preprocess(canvas);
+    const outputs = await session.run({ input: tensor });
+    return decode(outputs, scaleX, scaleY).map((face) => {
+      const x = Math.max(0, face.x - padding);
+      const y = Math.max(0, face.y - padding);
+      return {
+        x,
+        y,
+        width: Math.min(canvas.width, face.x + face.width + padding) - x,
+        height: Math.min(canvas.height, face.y + face.height + padding) - y,
+      };
+    });
+  }
+
   faceRedaction.run = run;
   global.faceRedaction = faceRedaction;
+  global.faceDetect = (base64Image, options) => detect(base64Image, options).catch((error) => {
+    console.warn("Face detection unavailable:", error);
+    return [];
+  });
   if (typeof module !== "undefined" && module.exports) {
     module.exports = faceRedaction;
   }

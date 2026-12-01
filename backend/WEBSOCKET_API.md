@@ -51,6 +51,7 @@ The backend works out what changed on its own; `changed_since_last_step` is acce
 | `read_page` | -- | reply with `page_text` (redacted visible text, same step) |
 | `request_screenshot` | -- | reply with `screenshot` (same step, same element numbering) |
 | `request_user_input` | `message` | pause, let user fill form, then send `step` |
+| `request_review` | `reason` | ask the user (Yes / No) to review the page and unmask some values; reply on the next `step` with `review_outcome` |
 | `task_complete` | `summary`, `success?` | show result |
 
 Every action carries a short `reason` for the UI.
@@ -109,3 +110,17 @@ The extension owns memory and stores it locally. It can send up to 5 short relev
 ```
 
 The final `done` reply may carry `remember`: lines worth saving for later tasks. Lines that start with `preference:` are user preferences, and the rest are one-line task results.
+
+## Review mode (opt-in selective redaction)
+
+By default every value is redacted as `[REDACTED]`. When the user reviews a page, the values they kept masked arrive as stable placeholders such as `[EMAIL_1]`, `[PHONE_2]`, `[NAME_1]` or `[CUSTOM_1]`. The same value always gets the same token for the whole task, and values they unmasked arrive as they are.
+
+The token-to-value map exists only in the extension's memory and is never sent. If an action contains a token (`type_text "[EMAIL_1]"`), the extension swaps in the real value locally before running it.
+
+The step after a review, or after the user answers a `request_review`, carries the outcome:
+
+```jsonc
+{ "type": "step", "session_id": "abc", "review_outcome": "reviewed", "snapshot": { ... } }   // or "declined"
+```
+
+The backend refuses a second `request_review` on the same page state, and allows at most 2 per task.

@@ -61,4 +61,6 @@ class AgentState(TypedDict, total=False):
     pending_action: Optional[dict]
     summary: Optional[str]
     remember: list[str]              # cross-task memory entries, set by finish
+    review_requests: list[str]       # page_sigs where the agent asked for review (max 2 per task)
+    review_outcome: Optional[str]    # "reviewed" / "declined", set by the API layer for one turn
     usage: dict

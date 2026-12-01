@@ -185,6 +185,7 @@
       scroll:              'SCROLL',
       new_tab:             'NEW_TAB',
       switch_tab:          'SWITCH_TAB',
+      request_review:      'REQUEST_REVIEW',
       open_url:            'NAVIGATE',
       go_back:             'GO_BACK',
       read_page:           'READ_PAGE',
@@ -433,7 +434,7 @@
 
     // discarded: why the previous action was NOT run (the page changed before
     // it could be), so the backend records it as skipped, not as a no-op.
-    async postTaskStep({ sessionId, task, step, elements, changedSinceLastStep, screenshotAvailable, page, discarded }) {
+    async postTaskStep({ sessionId, task, step, elements, changedSinceLastStep, screenshotAvailable, page, discarded, reviewOutcome }) {
       if (!sessionId)        throw new Error('postTaskStep: sessionId is required');
       if (!_activeWsSession) throw new Error('postTaskStep: no active WebSocket -- call postTaskStart first');
       const effectiveTask = String(task || (_activeWsSession ? _activeWsSession.task : '') || '');
@@ -441,6 +442,8 @@
       const snapshot = this.buildSnapshot(sessionId, step, elements || [], changedSinceLastStep || [], screenshotAvailable !== false, null, page);
       const message = { type: 'step', session_id: String(sessionId), task: effectiveTask, snapshot };
       if (discarded) message.discarded = String(discarded);
+      // Review mode: the user reviewed this page ('reviewed') or declined the agent's request ('declined')
+      if (reviewOutcome === 'reviewed' || reviewOutcome === 'declined') message.review_outcome = reviewOutcome;
       const raw = await _activeWsSession.sendAndReceive(message);
       return normaliseBackendResponse(raw);
     },
@@ -485,7 +488,7 @@
       }));
     },
 
-    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page, discarded, memories }) {
+    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page, discarded, memories, reviewOutcome }) {
       if (!sessionId) throw new Error('postTurn: sessionId is required');
       const elements = this.toBackendElements(sanitizedDom);
       const stepIndex = typeof step === 'number' ? step : 0;
@@ -493,7 +496,7 @@
       if (stepIndex === 0) {
         return this.postTaskStart({ sessionId, task: taskGoal || '', elements, screenshotAvailable, page, memories });
       } else {
-        return this.postTaskStep({ sessionId, task: taskGoal || '', step: stepIndex, elements, changedSinceLastStep: changedSinceLastStep || [], screenshotAvailable, page, discarded });
+        return this.postTaskStep({ sessionId, task: taskGoal || '', step: stepIndex, elements, changedSinceLastStep: changedSinceLastStep || [], screenshotAvailable, page, discarded, reviewOutcome });
       }
     },
 

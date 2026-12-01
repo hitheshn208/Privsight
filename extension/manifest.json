@@ -40,6 +40,12 @@
   "background": {
     "service_worker": "background/service-worker.js"
   },
+  "commands": {
+    "review-next-step": {
+      "suggested_key": { "default": "Alt+R" },
+      "description": "Review before sending: choose what the AI may see on the next step"
+    }
+  },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
@@ -53,6 +59,8 @@
         "content/pii-config.js",
         "content/credential-autofill.js",
         "content/pii-guard.js",
+        "shared/placeholders.js",
+        "content/review-mode.js",
         "content/agent.js",
         "content/island.js",
         "content/credential-save.js"

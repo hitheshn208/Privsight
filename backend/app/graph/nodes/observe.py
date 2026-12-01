@@ -68,6 +68,14 @@ def observe(state: dict) -> dict:
     tabs[active] = {"url": url, "title": update["title"]}
     update.update(active_tab=active, tabs=tabs)
 
+    outcome_note = {
+        "reviewed": "user reviewed the page: values they allowed are shown as-is, the rest are [TYPE_N] tokens to use as they are",
+        "declined": "user declined to reveal redacted data; continue with the redacted values ([TYPE_N] tokens) or finish",
+    }.get(state.get("review_outcome") or "")
+    if outcome_note:
+        state = {**state, "journal": append_journal(state, outcome_note)}
+        update["journal"] = state["journal"]
+
     last = state.get("last_action")
     if state.get("incoming") == "step" and last and state.get("discarded"):
         # The page changed before the action ran (reload, navigation, or the

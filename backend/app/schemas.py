@@ -61,6 +61,9 @@ class ClientMessage(BaseModel):
     task_update: Optional[str] = None
     # Cross-task memories the extension picked for this task (start only).
     memories: List[str] = []
+    # Review mode: the user reviewed the page and unmasked some values
+    # ("reviewed"), or declined the agent's request_review ("declined").
+    review_outcome: Optional[Literal["reviewed", "declined"]] = None
 
 
 ActionType = Literal[
@@ -74,6 +77,7 @@ ActionType = Literal[
     "read_page",
     "request_screenshot",
     "request_user_input",
+    "request_review",
     "task_complete",
 ]
 

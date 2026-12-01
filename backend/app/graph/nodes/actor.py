@@ -11,6 +11,7 @@ from ...vision import compress_image
 from ._common import append_memory, complete_todo, describe_action, loop_error, read_allowed, screenshot_allowed
 
 _ACTION_FIELDS = set(AgentAction.model_fields) - {"type"}
+MAX_REVIEW_REQUESTS = 2
 # Text-only models (LLM_VISION=0) are never offered a screenshot.
 _TOOLS = TOOLS if LLM_VISION else [t for t in TOOLS if t["function"]["name"] != "request_screenshot"]
 
@@ -43,8 +44,13 @@ def _validate(call: dict | None, state: dict, image_attached: bool) -> str | Non
         return "No screenshot is available for this page state. Decide from the element list, or use scroll/read_page/go_back."
     if name == "read_page" and not read_allowed(state):
         return "You already read this page; its content is in NOTES. Act on it, or navigate elsewhere."
+    if name == "request_review":
+        asked = state.get("review_requests", [])
+        if state.get("page_sig") in asked or len(asked) >= MAX_REVIEW_REQUESTS:
+            return ("You already asked the user to review redacted data. Continue with the [TYPE_N] tokens as they are, "
+                    "or finish with task_complete explaining what you could not see.")
 
-    if name not in ("task_complete", "read_page", "request_screenshot"):
+    if name not in ("task_complete", "read_page", "request_screenshot", "request_review"):
         action = _to_action(call)
         return loop_error(state, action, describe_action(action, state))
     return None
@@ -108,6 +114,8 @@ def actor(state: dict, config: RunnableConfig) -> dict:
         update["memory"] = append_memory(state, str(args["note"]))
 
     action = _to_action(call)
+    if action["type"] == "request_review":
+        update["review_requests"] = [*state.get("review_requests", []), state.get("page_sig")][-5:]
     if action["type"] == "task_complete":
         success = action.get("success") is not False
         update.update(status="done" if success else "failed", summary=action.get("summary") or "Task finished.")

@@ -9,7 +9,7 @@
  */
 
 // Backend client (AgentBackendClient), local trace store and the agent runner
-importScripts('../shared/trace-store.js', '../shared/memory-store.js', '../sidepanel/session.js', 'agent-runner.js', 'credentials.js');
+importScripts('../shared/trace-store.js', '../shared/memory-store.js', '../shared/placeholders.js', '../sidepanel/session.js', 'agent-runner.js', 'credentials.js');
 
 // ── Extension icon toggles the floating island ───────────
 // The side panel is retired; make sure a panel behaviour saved by an older
@@ -24,6 +24,14 @@ disablePanelOnClick();
 chrome.action.onClicked.addListener((tab) => {
   self.PrivSightRunner.toggleIsland(tab);
 });
+
+// Alt+R (manifest "commands"): review the next step before anything is sent
+if (chrome.commands?.onCommand) {
+  chrome.commands.onCommand.addListener((command) => {
+    if (command === 'review-next-step') self.PrivSightRunner.armReview();
+  });
+}
+
 
 // ── Lifecycle logging ────────────────────────────────────
 chrome.runtime.onInstalled.addListener(() => {

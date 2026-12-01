@@ -717,6 +717,51 @@
     return entitiesToTerms({ entities: texts.map((t) => piiCache.get(t) || []) });
   }
 
+  /** value -> NER type ("NAME", "LOCATION", ...) for texts already analysed by getPiiTerms(). */
+  function termTypesFor(texts) {
+    const types = new Map();
+    for (const t of texts) {
+      for (const e of piiCache.get(t) || []) {
+        const type = String(e.type || 'PII').toUpperCase();
+        const text = (e.text || '').trim();
+        if (text.length >= 3 && !types.has(text)) types.set(text, type);
+        (e.words || []).forEach((w) => { if (!types.has(w)) types.set(w, type); });
+      }
+    }
+    return types;
+  }
+
+  /**
+   * Review mode helpers (content/review-mode.js runs in this same isolated
+   * world). Nothing here leaves the page.
+   */
+  window.__privsightAgent = {
+    async piiTerms(texts) {
+      const terms = await getPiiTerms(texts);
+      return { terms, types: termTypesFor(texts) };
+    },
+    collectVisibleSegments: () => collectVisibleSegments(),
+    setInteractive: (on) => setOverlayInteractive(Boolean(on)),
+    isLocked: () => !isUserInteractiveMode,
+    hideForCapture: () => hideOverlayForCapture(),
+    showAfterCapture: () => showOverlayAfterCapture(),
+  };
+
+  /**
+   * Review options for this capture, or null (= default full redaction).
+   * The allow list and custom terms come from the user's choices in
+   * review-mode.js; placeholders continue the task's numbering (`seed`).
+   */
+  async function buildReview(opts) {
+    if (!opts || !opts.review) return null;
+    const decisions = window.PrivSightReview?.captureOptions?.();
+    if (!decisions || typeof PrivSightPlaceholders === 'undefined' || typeof DOMRedactor?.withReview !== 'function') return null;
+    const hooks = PrivSightPlaceholders.reviewHooks(DOMRedactor, decisions, opts.seed || []);
+    return { decisions, custom: hooks.custom, map: hooks.map, terms: hooks.terms, run: hooks.run };
+  }
+
+  const REDACTED_MARK = /\[(?:REDACTED|[A-Z][A-Z_]*_\d+)\]/;
+
   function generateHintString(index, chars) {
     let hint = '';
     let len = chars.length;
@@ -730,7 +775,9 @@
   }
 
   // ─── Capture & Hints Engine ─────────────────────────────
-  async function capturePage() {
+  async function capturePage(opts = {}) {
+    // Review mode (opt-in): the user's choices for this page, else null
+    const review = await buildReview(opts);
     // Ensure page DOM and all resources (images, stylesheets) are completely loaded
     if (document.readyState !== 'complete') {
       await new Promise((resolve) => {
@@ -769,7 +816,9 @@
           getPiiTerms(collectVisibleSegments()),
           loadCredentialMatcher(),
         ]);
-        const redactResult = redactor.redactLiveDOM(document.body || document.documentElement, { extraTerms, profile });
+        const allTerms = review ? [...extraTerms, ...review.custom] : extraTerms;
+        const redactLive = () => redactor.redactLiveDOM(document.body || document.documentElement, { extraTerms: allTerms, profile });
+        const redactResult = review ? review.run(redactLive) : redactLive();
         undoList = redactResult.undoList || [];
         logCredentialMatches(redactResult.profileMatches);
         const s = redactResult.stats || {};
@@ -919,8 +968,8 @@
 
       // Redaction: detect if this element's text or value was scrubbed
       const isRedacted = (
-        (textContent && textContent.includes('[REDACTED]')) ||
-        (elementValue && elementValue.includes('[REDACTED]'))
+        (textContent && REDACTED_MARK.test(textContent)) ||
+        (elementValue && REDACTED_MARK.test(elementValue))
       );
 
       // Determine redaction reason based on input type / field characteristics
@@ -1035,8 +1084,11 @@
       if (capturedDataUrl) {
         let processedDataUrl = capturedDataUrl;
 
-        // 5. Face redaction pass on screenshot using YuNet ONNX (Aurora overlay is actively glowing)
-        if (typeof window.faceRedaction === 'function') {
+        if (review && typeof window.PrivSightReview?.redactScreenshot === 'function') {
+          // Review mode: blur every face / QR code except the ones the user allowed
+          processedDataUrl = await window.PrivSightReview.redactScreenshot(capturedDataUrl, review.decisions);
+        } else if (typeof window.faceRedaction === 'function') {
+          // 5. Face redaction pass on screenshot using YuNet ONNX (Aurora overlay is actively glowing)
           try {
             processedDataUrl = await window.faceRedaction(capturedDataUrl);
           } catch (e) {
@@ -1045,7 +1097,7 @@
         }
 
         // 6. QR code masking pass — runs after face redaction, same in-memory data URL
-        if (typeof window.qrRedaction === 'function') {
+        if (!review && typeof window.qrRedaction === 'function') {
           try {
             processedDataUrl = await window.qrRedaction(processedDataUrl);
           } catch (e) {
@@ -1079,8 +1131,10 @@
 
     // 8. Return sanitized DOM and screenshot payload to send to backend.
     // Titles often carry the user's name ("John Doe – Profile"); same redaction as page text.
+    const titleProfile = await loadCredentialMatcher();
+    const redactTitle = () => DOMRedactor.redactString(document.title || '', null, review ? review.terms : null, titleProfile);
     const pageTitle = typeof DOMRedactor !== 'undefined' && typeof DOMRedactor.redactString === 'function'
-      ? DOMRedactor.redactString(document.title || '', null, null, await loadCredentialMatcher())
+      ? (review ? review.run(redactTitle) : redactTitle())
       : (document.title || '');
 
     // Remember each element as it is now (the live DOM is restored by this
@@ -1099,6 +1153,10 @@
       human_gate: humanGate,
       human_gate_key: humanGate ? `${location.origin}${location.pathname}` : null,
       stats: scrubbingStats,
+      // Review mode only: new token -> real value pairs. Internal: the runner
+      // keeps them in memory and strips them before anything is sent.
+      placeholders: review ? review.map.added() : undefined,
+      reviewed: Boolean(review),
     };
   }
 
@@ -1490,7 +1548,8 @@
 
   // ─── Page Text Reader ───────────────────────────────────
   // Visible text of the main content, PII-scrubbed locally before it leaves the page.
-  async function readPageText(maxChars) {
+  async function readPageText(maxChars, opts = {}) {
+    const review = await buildReview(opts);
     // innerText only returns rendered text: no scripts/styles, no form field values.
     const root = document.querySelector('main, [role="main"], article') || document.body;
     let text = (root.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
@@ -1498,8 +1557,16 @@
     if (typeof DOMRedactor !== 'undefined' && typeof DOMRedactor.redactString === 'function') {
       const paragraphs = text.split(/\n{2,}/).filter((p) => /[A-Za-z0-9]/.test(p)).slice(0, PII_MAX_SEGMENTS);
       const terms = DOMRedactor.compileTerms ? DOMRedactor.compileTerms(await getPiiTerms(paragraphs)) : null;
-      text = DOMRedactor.redactString(text, null, terms, await loadCredentialMatcher());
+      const custom = review && review.custom.length ? DOMRedactor.compileTerms(review.custom) : null;
+      const profile = await loadCredentialMatcher();
+      const redact = () => {
+        let out = custom ? DOMRedactor.redactString(text, null, custom, null) : text;
+        if (review && review.terms) out = DOMRedactor.redactString(out, null, review.terms, null);
+        return DOMRedactor.redactString(out, null, terms, profile);
+      };
+      text = review ? review.run(redact) : redact();
     }
+    if (review) return { text, placeholders: review.map.added() };
     return text;
   }
 
@@ -1564,7 +1631,7 @@
 
     // 3. Capture Page State (Sanitized DOM + Screenshot)
     if (message.type === 'CAPTURE_STATE' || message.action === 'TRIGGER_CAPTURE') {
-      capturePage()
+      capturePage({ review: Boolean(message.review), seed: message.seed })
         .then((result) => {
           sendResponse({ ok: true, data: result });
         })
@@ -1577,8 +1644,8 @@
 
     // 3b. Read page text (redacted) for the backend's read_page action
     if (message.type === 'READ_PAGE') {
-      readPageText(message.maxChars || 6000)
-        .then((text) => sendResponse({ ok: true, text }))
+      readPageText(message.maxChars || 6000, { review: Boolean(message.review), seed: message.seed })
+        .then((out) => sendResponse(typeof out === 'string' ? { ok: true, text: out } : { ok: true, text: out.text, placeholders: out.placeholders }))
         .catch((err) => sendResponse({ ok: false, error: err.message }));
       return true;
     }

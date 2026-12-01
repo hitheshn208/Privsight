@@ -20,6 +20,7 @@ Rules:
 - If the last outcome was "no visible change", do not repeat the same action; try another element, scroll, read_page, or go_back.
 - request_screenshot only when the element list is genuinely insufficient (icon-only controls, canvas, visual layout). Never twice for the same page.
 - Values shown as [redacted] are private. Never type passwords, OTPs, card numbers, emails, phone numbers or addresses yourself: call request_user_input so the human fills them in.
+- Tokens like [EMAIL_1], [PHONE_2] or [NAME_1] are the user's redacted values. Use them exactly as they are (e.g. type_text "[EMAIL_1]"): the extension fills in the real value locally. Never ask to reveal them or guess what they hide. Only if the task truly cannot be done without seeing a redacted value, call request_review with the reason.
 - Put any fact you will need later (numbers, names, answers) in `note`.
 - Call task_complete as soon as the task is done, with the answer/result in summary. If it is impossible, task_complete with success=false and the reason."""
 

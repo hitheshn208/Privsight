@@ -36,7 +36,11 @@
   const DOCK_W = 400;
   const DOCK_GAP = 10;
 
-  let state = { phase: 'idle', messages: [], ask: null, status: '', stats: null, plan: null, pendingUpdate: false, memory: null };
+  let state = {
+    phase: 'idle', messages: [], ask: null, status: '', stats: null, plan: null, pendingUpdate: false, memory: null,
+    review: null, reviewArmed: false, reviewSites: [],
+  };
+  const SITE_HOST = location.hostname.replace(/^www\./, '').toLowerCase();
   let visible = false;
   let docked = false;              // shown as a full-height side panel
   let mode = null;                 // 'pill' | 'bubble' | 'card' | 'dock'
@@ -57,6 +61,7 @@
     dashboard: icon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>', 14),
     shield: icon('<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/>', 12),
     dock: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14 4v16"/>', 15),
+    eye: icon('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 15),
     edit: icon('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>', 12),
     float: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="11" y="11" width="7" height="6" rx="1.2" fill="currentColor" stroke="none"/>', 15),
   };
@@ -282,6 +287,35 @@
       .todo .t-tab { flex: none; padding: 0 6px; border-radius: 6px; font-size: 10.5px; font-weight: 600; color: #c7d2fe; background: rgba(99,102,241,.22); }
       .d-plan .updating { margin-top: 6px; font-size: 11.5px; color: #fbbf24; }
 
+      /* Review mode */
+      .ib.review-btn.armed { color: #fff; background: rgba(239,68,68,.35); }
+      .d-site { display: flex; align-items: center; gap: 6px; margin: 8px 14px 0; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+      .d-site b { color: var(--soft); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .d-site[hidden] { display: none; }
+      .d-review { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 10px 12px; padding: 12px; border-radius: 16px;
+        background: rgba(239,68,68,.07); border: 1px solid rgba(239,68,68,.35); }
+      .d-review[hidden] { display: none; }
+      .d-review h4 { margin: 0 0 4px; font-size: 14px; color: #fff; }
+      .d-review .r-reason { margin: 0 0 8px; font-size: 12px; color: var(--soft); white-space: pre-wrap; }
+      .d-review .r-help { margin: 0 0 8px; font-size: 11.5px; color: var(--muted); }
+      .d-review .r-counts { display: flex; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; }
+      .d-review .r-counts span { padding: 3px 8px; border-radius: 999px; }
+      .d-review .r-counts .c-m { background: rgba(239,68,68,.22); color: #fecaca; }
+      .d-review .r-counts .c-a { background: rgba(16,185,129,.2); color: #a7f3d0; }
+      .d-review ul { flex: 1; min-height: 60px; overflow-y: auto; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+      .r-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; cursor: pointer; font-size: 12.5px;
+        background: rgba(255,255,255,.04); border: 1px solid transparent; color: var(--soft); }
+      .r-item:hover { border-color: var(--line); }
+      .r-item i { flex: none; width: 10px; height: 10px; border-radius: 3px; background: #ef4444; }
+      .r-item.allowed i { background: #10b981; }
+      .r-item.locked { cursor: not-allowed; opacity: .85; }
+      .r-item .r-type { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 10.5px; font-weight: 600; background: rgba(255,255,255,.08); color: var(--muted); }
+      .r-item .r-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+      .r-item .r-state { flex: none; font-size: 11px; color: var(--muted); }
+      .d-review .r-empty { font-size: 12px; color: var(--muted); padding: 6px 2px; }
+      .d-review .r-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+      .d-review .r-actions .btn { height: 32px; font-size: 12.5px; }
+
       /* Cross-task memory */
       .d-mem { margin: 8px 12px 0; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--line); }
       .d-mem summary { cursor: pointer; margin: 0; list-style: none; }
@@ -356,6 +390,7 @@
           <button class="ib new" type="button" title="New task" aria-label="New task">${ICONS.plus}</button>
           <button class="ib profile" type="button" title="Saved logins" aria-label="Saved logins">${ICONS.profile}</button>
           <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
+          <button class="ib review-btn" type="button" title="Review before sending (Alt+R)" aria-label="Review before sending">${ICONS.eye}</button>
           <button class="ib float-btn" type="button" title="Float on the page" aria-label="Float on the page">${ICONS.float}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
         </div>
@@ -363,6 +398,20 @@
           <div><b class="s-found">0</b><span>Elements scanned</span></div>
           <div><b class="s-rec">0</b><span>Sensitive found</span></div>
           <div class="masked"><b class="s-rem">0</b><span>Masked locally</span></div>
+        </div>
+        <label class="d-site"><input type="checkbox" class="site-on"> Always review on <b class="site-host"></b></label>
+        <div class="d-review" hidden>
+          <h4>Review before sending</h4>
+          <p class="r-reason" hidden></p>
+          <p class="r-help">Red items are hidden from the AI. Click an item (here or on the page) to let the AI see it. Select text on the page and press “Redact this” to hide more. 🔒 items can't be shown.</p>
+          <div class="r-counts"><span class="c-m"></span><span class="c-a"></span></div>
+          <ul></ul>
+          <div class="r-actions">
+            <button class="btn r-redact" type="button">Redact all</button>
+            <button class="btn r-allow" type="button">Allow all</button>
+            <button class="btn r-cancel" type="button">Cancel</button>
+            <button class="btn primary r-send" type="button">Send to AI</button>
+          </div>
         </div>
         <div class="d-plan" hidden><h4>Plan <em></em></h4><ol></ol><div class="updating" hidden>Updating the plan with your change…</div></div>
         <details class="d-mem"><summary>Memory <em></em></summary><ul></ul>
@@ -418,6 +467,15 @@
     memList: $('.d-mem ul'),
     memCount: $('.d-mem summary em'),
     memOn: $('.d-mem .m-on'),
+    reviewBtn: $('.dock .review-btn'),
+    site: $('.d-site'),
+    siteOn: $('.d-site .site-on'),
+    siteHost: $('.d-site .site-host'),
+    review: $('.d-review'),
+    reviewReason: $('.d-review .r-reason'),
+    reviewList: $('.d-review ul'),
+    reviewMasked: $('.d-review .c-m'),
+    reviewAllowed: $('.d-review .c-a'),
   };
   const DOCK_PLACEHOLDER = dk.input.placeholder;
   const ui = {
@@ -463,7 +521,7 @@
 
   // ── Rendering ───────────────────────────────────────────────
   function modeFor(s) {
-    if (docked) return 'dock';
+    if (docked || s.phase === 'review') return 'dock';
     if (s.phase === 'working') return 'bubble';
     if (s.phase === 'ask' || (s.phase === 'done' && s.messages.length)) return 'card';
     return 'pill';
@@ -511,7 +569,9 @@
     text.textContent = ask.text || '';
     textBox.append(title, text);
 
-    const buttons = [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
+    const buttons = ask.kind === 'review'
+      ? [['yes', 'Yes, let me review', true], ['no', 'No, keep it redacted', false]]
+      : [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
     for (const [answer, label, primary] of buttons) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -565,6 +625,7 @@
     dk.rec.textContent = Number(stats.recognized || 0).toLocaleString();
     dk.rem.textContent = Number(stats.removed || 0).toLocaleString();
 
+    dk.body.hidden = false;
     dk.empty.hidden = state.messages.length > 0;
     renderMessages(dk.msgs, dk.body);
 
@@ -586,6 +647,60 @@
 
     renderPlan();
     renderMemory();
+    renderReview();
+  }
+
+  function renderReview() {
+    const reviewing = state.phase === 'review' && state.review;
+    dk.reviewBtn.classList.toggle('armed', Boolean(state.reviewArmed));
+    dk.reviewBtn.title = state.reviewArmed ? 'Review is on for the next step' : 'Review before sending (Alt+R)';
+    dk.siteHost.textContent = SITE_HOST;
+    dk.site.hidden = !SITE_HOST || reviewing;
+    dk.siteOn.checked = (state.reviewSites || []).includes(SITE_HOST);
+
+    dk.review.hidden = !reviewing;
+    if (!reviewing) return;
+    // The review panel takes the place of the chat while it is open
+    dk.body.hidden = true;
+    dk.working.hidden = true;
+    dk.compose.hidden = true;
+    dk.ask.hidden = true;
+    dk.plan.hidden = true;
+    dk.mem.hidden = true;
+    dk.status.className = 'd-status ask';
+    dk.statusText.textContent = 'Review before sending';
+
+    const r = state.review;
+    dk.reviewReason.hidden = !r.reason;
+    dk.reviewReason.textContent = r.reason ? `Agent: ${r.reason}` : '';
+    dk.reviewMasked.textContent = `${r.masked || 0} masked`;
+    dk.reviewAllowed.textContent = `${r.allowed || 0} allowed`;
+    const list = Array.isArray(r.items) ? r.items : [];
+    if (!list.length) {
+      const empty = document.createElement('li');
+      empty.className = 'r-empty';
+      empty.textContent = 'Nothing personal found on this page yet. You can still select text and press “Redact this”.';
+      dk.reviewList.replaceChildren(empty);
+      return;
+    }
+    dk.reviewList.replaceChildren(...list.map((it) => {
+      const li = document.createElement('li');
+      li.className = `r-item ${it.state}${it.locked ? ' locked' : ''}`;
+      li.title = it.locked ? 'Always hidden from the AI' : it.state === 'allowed' ? 'The AI can see this. Click to mask it.' : 'Masked. Click to let the AI see it.';
+      const dot = document.createElement('i');
+      const type = document.createElement('span');
+      type.className = 'r-type';
+      type.textContent = it.typeLabel || it.type;
+      const label = document.createElement('span');
+      label.className = 'r-label';
+      label.textContent = it.label + (it.count > 1 ? ` ×${it.count}` : '');
+      const st = document.createElement('span');
+      st.className = 'r-state';
+      st.textContent = it.locked ? '🔒' : it.state === 'allowed' ? 'visible' : 'masked';
+      li.append(dot, type, label, st);
+      if (!it.locked) li.addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'toggle', id: it.id }));
+      return li;
+    }));
   }
 
   function planProgress(plan) {
@@ -774,6 +889,12 @@
   ui.stop.addEventListener('click', () => send({ type: 'ISLAND_STOP' }));
   // Floating bubble: open the side panel to type a goal change
   ui.goalBtn.addEventListener('click', () => { setDocked(true); setTimeout(focusInput, 280); });
+  dk.reviewBtn.addEventListener('click', () => send({ type: 'ISLAND_REVIEW_ARM' }));
+  dk.siteOn.addEventListener('change', () => send({ type: 'ISLAND_REVIEW_SITE', host: SITE_HOST, on: dk.siteOn.checked }));
+  $('.d-review .r-redact').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'redact_all' }));
+  $('.d-review .r-allow').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'allow_all' }));
+  $('.d-review .r-cancel').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'cancel' }));
+  $('.d-review .r-send').addEventListener('click', () => send({ type: 'ISLAND_REVIEW', op: 'send' }));
   dk.memOn.addEventListener('change', () => send({ type: 'ISLAND_MEMORY', op: 'toggle', on: dk.memOn.checked }));
   $('.d-mem .m-clear').addEventListener('click', () => send({ type: 'ISLAND_MEMORY', op: 'clear' }));
   $('.d-stop').addEventListener('click', () => send({ type: 'ISLAND_STOP' }));

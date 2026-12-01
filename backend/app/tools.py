@@ -69,6 +69,12 @@ TOOLS = [
         ["message"],
     ),
     _tool(
+        "request_review",
+        "Ask the user to review the page and unmask some redacted values for you. ONLY when the task truly cannot "
+        "be finished with the data redacted (e.g. you must read a masked value to answer). Never for values you only "
+        "need to type: type their [TYPE_N] token instead. The user may say no.",
+    ),
+    _tool(
         "task_complete",
         "Finish. Put the answer or a short result summary in `summary`. success=false if the task is impossible.",
         {"summary": {"type": "string"}, "success": {"type": "boolean"}},

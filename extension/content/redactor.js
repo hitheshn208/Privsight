@@ -237,6 +237,37 @@
     if (stats.seen && value) stats.seen.set(fingerprint(type, value), type);
   }
 
+  // ── Review mode (opt-in selective redaction) ────────────────
+  // Set only inside DOMRedactor.withReview(); null on the default path, so
+  // every replacement below stays the plain "[REDACTED]" exactly as before.
+  //   allow: Set of exact values the user unmasked (left as they are)
+  //   token(kind, value): placeholder for a masked value, e.g. "[EMAIL_1]"
+  let activeReview = null;
+  // Never unmaskable, whatever `allow` says
+  const LOCKED_KINDS = new Set(["password", "creditCard", "aadhaar"]);
+
+  /** The replacement for one redacted value. */
+  function rep(kind, value) {
+    if (activeReview) {
+      const v = String(value == null ? "" : value);
+      const t = v.trim();
+      if (!LOCKED_KINDS.has(kind) && activeReview.allow && (activeReview.allow.has(t) || activeReview.allow.has(t.toLowerCase()))) return v;
+      if (activeReview.token) return activeReview.token(kind, v);
+    }
+    return "[REDACTED]";
+  }
+
+  /** Runs fn with review options active; always resets them. */
+  function withReview(review, fn) {
+    const prev = activeReview;
+    activeReview = review || null;
+    try {
+      return fn();
+    } finally {
+      activeReview = prev;
+    }
+  }
+
   /** Replaces profile matches; records a count per profile key (never the value). */
   function redactProfile(text, stats, profile) {
     const pass = (input, re, keys) => {
@@ -250,7 +281,7 @@
             stats.profileMatches[key] = (stats.profileMatches[key] || 0) + 1;
           }
         }
-        return "[REDACTED]";
+        return rep("profile", args[0]);
       });
     };
     return pass(pass(text, profile.value, profile.valueKeys), profile.word, profile.wordKeys);
@@ -281,86 +312,86 @@
     if (terms) {
       result = result.replace(terms, (match) => {
         recordRedaction("entity", match);
-        return "[REDACTED]";
+        return rep("entity", match);
       });
     }
 
     // Indian PAN
     result = result.replace(PII_PATTERNS.pan, (match) => {
       recordRedaction("pan", match);
-      return "[REDACTED]";
+      return rep("pan", match);
     });
 
     // IFSC
     result = result.replace(PII_PATTERNS.ifsc, (match) => {
       recordRedaction("ifsc", match);
-      return "[REDACTED]";
+      return rep("ifsc", match);
     });
 
     // Vehicle registration
     result = result.replace(PII_PATTERNS.vehicleRegistration, (match) => {
       recordRedaction("vehicleRegistration", match);
-      return "[REDACTED]";
+      return rep("vehicleRegistration", match);
     });
 
     // Indian passport
     result = result.replace(PII_PATTERNS.indianPassport, (match) => {
       recordRedaction("indianPassport", match);
-      return "[REDACTED]";
+      return rep("indianPassport", match);
     });
 
     // 1. Redact JWTs
     result = result.replace(PII_PATTERNS.jwt, (match) => {
       recordRedaction("jwt", match);
-      return "[REDACTED]";
+      return rep("jwt", match);
     });
 
     // Redact Aadhaar numbers
     result = result.replace(PII_PATTERNS.aadhaar, (match) => {
       recordRedaction("aadhaar", match);
-      return "[REDACTED]";
+      return rep("aadhaar", match);
     });
 
     // 2. Redact Bearer Tokens
     result = result.replace(PII_PATTERNS.bearer, (match) => {
       recordRedaction("bearer", match);
-      return "[REDACTED]";
+      return rep("bearer", match);
     });
 
     // 3. Redact Vendor API Keys
     result = result.replace(PII_PATTERNS.vendorApiKey, (match) => {
       recordRedaction("apiKey", match);
-      return "[REDACTED]";
+      return rep("apiKey", match);
     });
 
     // 4. Redact Contextual API Keys (e.g. API Key: 12345..., secret_key: "abc...")
     result = result.replace(PII_PATTERNS.contextualApiKey, (match, keyVal) => {
       recordRedaction("apiKey", keyVal);
-      return match.replace(keyVal, "[REDACTED]");
+      return match.replace(keyVal, rep("apiKey", keyVal));
     });
 
     // 5. Redact URL / Parameter Secrets
     result = result.replace(PII_PATTERNS.secretParam, (match, prefix) => {
       recordRedaction("apiKey", match);
-      return prefix + "[REDACTED]";
+      return prefix + rep("apiKey", match.slice(prefix.length));
     });
 
     // 6. Redact Generic Hex API Keys / Secrets (32-64 hex chars)
     result = result.replace(PII_PATTERNS.genericHexKey, (match) => {
       recordRedaction("apiKey", match);
-      return "[REDACTED]";
+      return rep("apiKey", match);
     });
 
     // 7. Redact Emails
     result = result.replace(PII_PATTERNS.email, (match) => {
       recordRedaction("email", match);
-      return "[REDACTED]";
+      return rep("email", match);
     });
 
     // 8. Redact SSNs
     result = result.replace(PII_PATTERNS.ssn, (match) => {
       recordRedaction("ssn", match);
-      return "[REDACTED]";
+      return rep("ssn", match);
     });
 
     // 9. Credit Card Numbers (using Luhn Validation BEFORE phone regex)
@@ -374,7 +405,7 @@
         isValidLuhn(rawDigits)
       ) {
         recordRedaction("creditCard", rawDigits);
-        return "[REDACTED]";
+        return rep("creditCard", match);
       }
       return match;
     });
@@ -382,14 +413,14 @@
     // 10. Redact Phone Numbers (processed AFTER credit cards so 16-digit cards aren't split as phones)
     result = result.replace(PII_PATTERNS.phone, (match) => {
       recordRedaction("phone", match);
-      return "[REDACTED]";
+      return rep("phone", match);
     });
 
     // 11. Redact Account Holder & User Names (Contextual)
     result = result.replace(PII_PATTERNS.nameContext, (match, nameVal) => {
       if (!nameVal || !nameVal.trim()) return match;
       recordRedaction("username", nameVal);
-      return match.replace(nameVal, "[REDACTED]");
+      return match.replace(nameVal, rep("username", nameVal));
     });
 
     return result;
@@ -409,7 +440,7 @@
     }
     if (href.startsWith("tel:")) {
       noteFinding(stats, "phone", href.substring(4));
-      return "tel:[REDACTED]";
+      return "tel:" + rep("phone", href.substring(4));
     }
     return redactString(href, stats, terms, profile);
   }
@@ -723,12 +754,12 @@
 
             if (type === "password") {
               if (hadAttr && originalAttrValue !== "[REDACTED]") {
-                node.setAttribute("value", "[REDACTED]");
+                node.setAttribute("value", rep("password", originalAttrValue));
                 noteFinding(stats, "password", originalAttrValue);
                 changed = true;
               }
               if (originalPropValue !== "[REDACTED]") {
-                node.value = "[REDACTED]";
+                node.value = rep("password", originalPropValue);
                 changed = true;
               }
             } else {
@@ -762,32 +793,32 @@
 
               if (isSecretField) {
                 if (hadAttr && originalAttrValue !== "[REDACTED]") {
-                  node.setAttribute("value", "[REDACTED]");
+                  node.setAttribute("value", rep("password", originalAttrValue));
                   noteFinding(stats, "password", originalAttrValue);
                   changed = true;
                 }
                 if (originalPropValue !== "[REDACTED]") {
-                  node.value = "[REDACTED]";
+                  node.value = rep("password", originalPropValue);
                   changed = true;
                 }
               } else if (isApiKeyField) {
                 if (hadAttr && originalAttrValue) {
-                  node.setAttribute("value", "[REDACTED]");
+                  node.setAttribute("value", rep("apiKey", originalAttrValue));
                   noteFinding(stats, "apiKey", originalAttrValue);
                   changed = true;
                 }
                 if (originalPropValue) {
-                  node.value = "[REDACTED]";
+                  node.value = rep("apiKey", originalPropValue);
                   changed = true;
                 }
               } else if (isUsernameField) {
                 if (hadAttr && originalAttrValue) {
-                  node.setAttribute("value", "[REDACTED]");
+                  node.setAttribute("value", rep("username", originalAttrValue));
                   noteFinding(stats, "username", originalAttrValue);
                   changed = true;
                 }
                 if (originalPropValue) {
-                  node.value = "[REDACTED]";
+                  node.value = rep("username", originalPropValue);
                   changed = true;
                 }
               } else {
@@ -923,6 +954,8 @@
   DOMRedactor.compileTerms = compileTerms;
   DOMRedactor.compileProfile = compileProfile;
   DOMRedactor.findPII = findPII;
+  DOMRedactor.withReview = withReview;
+  DOMRedactor.LOCKED_KINDS = LOCKED_KINDS;
 
   return DOMRedactor;
 });

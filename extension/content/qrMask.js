@@ -188,8 +188,30 @@
     });
   }
 
+  /**
+   * Review mode: the QR boxes only (screenshot pixels), nothing returned
+   * painted. Same detectors as run().
+   */
+  async function detect(base64Image, options = {}) {
+    const { padding = DEFAULT_PADDING, maxCodes = DEFAULT_MAX_CODES } = options;
+    const img = await loadImage(base64Image);
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !canvas.width || !canvas.height) return [];
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const detections = (await detectWithBarcodeDetector(canvas, false))
+      || detectWithJsQr(canvas, ctx, Math.max(0, maxCodes), false);
+    return detections.map((points) => boundingBoxFromPoints(points, Math.max(0, padding), canvas.width, canvas.height));
+  }
+
   qrRedaction.run = run;
   global.qrRedaction = qrRedaction;
+  global.qrDetect = (base64Image, options) => detect(base64Image, options).catch((error) => {
+    console.warn("QR detection unavailable:", error);
+    return [];
+  });
   if (typeof module !== "undefined" && module.exports) {
     module.exports = qrRedaction;
   }
