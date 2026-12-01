@@ -62,8 +62,22 @@
     'dragstart', 'drag', 'drop', 'selectstart'
   ];
 
+  // The floating island (content/island.js) stays usable while the page is
+  // locked: the user can drag the working robot or press its stop button.
+  const ISLAND_ID = 'privsight-island';
+  function isIslandEvent(e) {
+    const island = document.getElementById(ISLAND_ID);
+    return Boolean(island && typeof e.composedPath === 'function' && e.composedPath().includes(island));
+  }
+
+  /** Inserts the overlay host just below the island so the island stays on top. */
+  function placeOverlayHost(host, parent) {
+    const island = document.getElementById(ISLAND_ID);
+    parent.insertBefore(host, island && island.parentNode === parent ? island : null);
+  }
+
   function onBlockedUserEvent(e) {
-    if (!isPageLocked || isExecutingAgentAction || isUserInteractiveMode) {
+    if (!isPageLocked || isExecutingAgentAction || isUserInteractiveMode || isIslandEvent(e)) {
       return;
     }
     if (e.isTrusted) {
@@ -75,7 +89,7 @@
   }
 
   function onBlockedFocus(e) {
-    if (!isPageLocked || isExecutingAgentAction || isUserInteractiveMode) {
+    if (!isPageLocked || isExecutingAgentAction || isUserInteractiveMode || isIslandEvent(e)) {
       return;
     }
     if (e.isTrusted) {
@@ -353,7 +367,7 @@
       }
       const targetParent = document.documentElement || document.body;
       if (!host.parentNode || host.parentNode !== targetParent) {
-        targetParent.appendChild(host);
+        placeOverlayHost(host, targetParent);
       }
       // Restore !important properties in case page CSS reset them
       const hS2 = host.style;
@@ -433,7 +447,7 @@
 
     // Prefer documentElement so overlay works even before <body> exists
     const targetParent = document.documentElement || document.body;
-    targetParent.appendChild(host);
+    placeOverlayHost(host, targetParent);
     overlayRoot = { host, shell };
     startOverlayWatchdog();
   }
@@ -441,20 +455,23 @@
   // ─── Screenshot isolation helpers ────────────────────────────────────────
   // Hide overlay ONLY for the ~30ms capture window so the AI vision model
   // does not see the blue borders/logo in the screenshot.
+  // The floating island is hidden too: the screenshot shows only the page.
   function hideOverlayForCapture() {
     const h = overlayRoot?.host || document.getElementById('privsight-overlay');
-    if (h) {
-      h.style.setProperty('visibility', 'hidden', 'important');
-      h.style.setProperty('opacity',    '0',       'important');
-    }
+    [h, document.getElementById(ISLAND_ID)].forEach((el) => {
+      if (!el) return;
+      el.style.setProperty('visibility', 'hidden', 'important');
+      el.style.setProperty('opacity',    '0',       'important');
+    });
   }
 
   function showOverlayAfterCapture() {
     const h = overlayRoot?.host || document.getElementById('privsight-overlay');
-    if (h) {
-      h.style.setProperty('visibility', 'visible', 'important');
-      h.style.setProperty('opacity',    '1',       'important');
-    }
+    [h, document.getElementById(ISLAND_ID)].forEach((el) => {
+      if (!el) return;
+      el.style.setProperty('visibility', 'visible', 'important');
+      el.style.setProperty('opacity',    '1',       'important');
+    });
   }
 
   function setOverlayInteractive(allowUserInteraction) {
@@ -570,7 +587,7 @@
   const PII_MAX_CHARS = 12000;
   const PII_BLOCK_TAGS = /^(?:P|DIV|LI|TD|TH|DT|DD|H[1-6]|SECTION|ARTICLE|HEADER|FOOTER|MAIN|ASIDE|NAV|FORM|FIELDSET|LABEL|BLOCKQUOTE|PRE|TR|UL|OL|FIGCAPTION|BUTTON|BODY)$/;
   const PII_SKIP_TAGS = /^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG)$/;
-  const PII_UI_SELECTOR = '#privsight-overlay, #privsight-hint-container, .privsight-shell, .llm-hint-badge';
+  const PII_UI_SELECTOR = '#privsight-overlay, #privsight-hint-container, #privsight-island, #privsight-guard-host, .privsight-shell, .llm-hint-badge';
 
   /** Text of the viewport (± one screen, in case the agent scrolls), grouped by block element. */
   function collectVisibleSegments() {
@@ -774,7 +791,7 @@
     const vpHeight = window.innerHeight || document.documentElement.clientHeight;
 
     const orgElements = Array.from(document.querySelectorAll(CONFIG.selectors)).filter((el) => {
-      if (el.closest('#privsight-overlay') || el.closest('#privsight-hint-container')) return false;
+      if (el.closest('#privsight-overlay, #privsight-hint-container, #privsight-island, #privsight-guard-host')) return false;
       const rect = el.getBoundingClientRect();
       const style = window.getComputedStyle(el);
 
@@ -976,7 +993,7 @@
             scale: 1,
             useCORS: true,
             logging: false,
-            ignoreElements: (element) => element.id === 'privsight-overlay',
+            ignoreElements: (element) => element.id === 'privsight-overlay' || element.id === ISLAND_ID,
           });
           capturedDataUrl = canvas.toDataURL('image/png');
         }
@@ -1309,7 +1326,7 @@
       };
       const isOurs = (node) => {
         const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
-        return !!(el && el.closest && el.closest('#privsight-overlay, #privsight-hint-container'));
+        return !!(el && el.closest && el.closest('#privsight-overlay, #privsight-hint-container, #privsight-island'));
       };
       const observer = new MutationObserver((records) => {
         if (records.some((r) => !isOurs(r.target))) arm();

@@ -170,7 +170,7 @@
   // sidepanel.js requires zero changes.
   // ---------------------------------------------------------------------------
 
-  const WS_URL = 'ws://localhost:8000/ws/task';
+  const WS_URL = 'ws://172.1.58.61:8000/ws/task';
 
   /**
    * Normalise a raw WS response into the internal action shape sidepanel.js uses.
