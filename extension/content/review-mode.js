@@ -6,7 +6,7 @@
  * over every detected PII item and every face / QR code on the page and
  * decides what the AI may see:
  *
- *   masked  (red)    -> sent as a placeholder such as [EMAIL_1] / blurred
+ *   masked  (red)    -> sent as a placeholder such as [EMAIL_1] / a black box
  *   allowed (green)  -> sent as it is
  *   locked  (red+🔒) -> passwords, card numbers, Aadhaar, OTPs: never unmaskable
  *
@@ -593,8 +593,11 @@
     await scanText();
     render();
     pushState();
-    // Faces / QR need a screenshot and the face model: shown as they arrive
-    scanImages().then((added) => { if (added) { render(); pushState(); } }).catch(() => {});
+    // Faces / QR need a screenshot and the face model. With text to review
+    // they appear as they arrive; with none, wait for them (up to 5 s) so the
+    // runner can skip review on a page that has nothing to redact.
+    const images = scanImages().then((added) => { if (added) { render(); pushState(); } }).catch(() => {});
+    if (!items.size) await Promise.race([images, new Promise((r) => setTimeout(r, 5000))]);
     return publicState();
   }
 
@@ -658,10 +661,10 @@
 
   // ── Screenshot for "Send to AI" ─────────────────────────────
   /**
-   * Blurs every face / QR code in the screenshot except the ones the user
-   * allowed. Detection runs again on this exact screenshot, so anything
-   * new is blurred too; boxes the user masked are blurred even if the
-   * detector misses them this time.
+   * Blacks out every face / QR code in the screenshot except the ones the
+   * user allowed (same black boxes as default mode). Detection runs again on
+   * this exact screenshot, so anything new is hidden too; boxes the user
+   * masked are hidden even if the detector misses them this time.
    */
   async function redactScreenshot(dataUrl, decisions) {
     const img = await loadImage(dataUrl);
@@ -674,43 +677,27 @@
       typeof window.qrDetect === 'function' ? window.qrDetect(dataUrl) : [],
     ]);
     const detected = [...faces, ...qrs].map((b) => ({ left: b.x, top: b.y, width: b.width, height: b.height }));
-    const toBlur = [
+    const toHide = [
       ...detected.filter((d) => !allowed.some((a) => iou(a, d) > 0.3)),
       ...masked,
     ].filter((r) => r.width > 0 && r.height > 0);
-    return blurBoxes(img, toBlur);
+    return blackOutBoxes(img, toHide);
   }
 
-  function blurBoxes(img, boxes) {
+  /** Solid black boxes: the same look as the default face / QR redaction. */
+  function blackOutBoxes(img, boxes) {
     const canvas = document.createElement('canvas');
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(img, 0, 0);
+    ctx.fillStyle = '#000000';
     for (const b of boxes) {
       const x = Math.max(0, Math.floor(b.left));
       const y = Math.max(0, Math.floor(b.top));
       const w = Math.min(canvas.width - x, Math.ceil(b.width));
       const h = Math.min(canvas.height - y, Math.ceil(b.height));
-      if (w <= 0 || h <= 0) continue;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y, w, h);
-      ctx.clip();
-      if ('filter' in ctx) {
-        ctx.filter = `blur(${Math.max(12, Math.round(Math.min(w, h) / 6))}px)`;
-        ctx.drawImage(img, 0, 0);
-        ctx.filter = 'none';
-      }
-      // Heavy pixelation on top: a blur alone can leave a QR code readable
-      const cells = 8;
-      const small = document.createElement('canvas');
-      small.width = cells;
-      small.height = cells;
-      small.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, cells, cells);
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(small, 0, 0, cells, cells, x, y, w, h);
-      ctx.restore();
+      if (w > 0 && h > 0) ctx.fillRect(x, y, w, h);
     }
     return canvas.toDataURL('image/png');
   }

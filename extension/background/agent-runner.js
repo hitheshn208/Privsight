@@ -898,6 +898,14 @@
       addMessage('agent', 'Review mode could not start on this page, so everything stays redacted for this step.', 'error');
       return 'cancel';
     }
+    if (!res.state?.items?.length) {
+      // Nothing personal on this page: no need to stop, carry on. The empty
+      // choice is kept for this URL, so the page isn't reviewed again.
+      await sendToTab(r.tabId, { type: 'REVIEW_COMMIT' }, 3000);
+      setStatus('Nothing to redact on this page, continuing');
+      if (reason) r.reviewOutcome = 'reviewed';
+      return 'send';
+    }
     ui.phase = 'review';
     ui.review = { ...res.state, reason };
     setStatus('Waiting for your review');

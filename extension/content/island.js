@@ -289,8 +289,12 @@
 
       /* Review mode */
       .ib.review-btn.armed { color: #fff; background: rgba(239,68,68,.35); }
-      .d-site { display: flex; align-items: center; gap: 6px; margin: 8px 14px 0; font-size: 11.5px; color: var(--muted); cursor: pointer; }
-      .d-site b { color: var(--soft); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .d-site { display: flex; align-items: center; gap: 9px; margin: 10px 12px 0; padding: 8px 10px; border-radius: 12px;
+        font-size: 13px; color: var(--soft); cursor: pointer; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+      .d-site:hover { border-color: rgba(129,140,248,.5); }
+      .d-site input { flex: none; width: 17px; height: 17px; margin: 0; cursor: pointer; accent-color: #6366f1; }
+      .d-site span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .d-site b { color: #fff; font-weight: 600; }
       .d-site[hidden] { display: none; }
       .d-review { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 10px 12px; padding: 12px; border-radius: 16px;
         background: rgba(239,68,68,.07); border: 1px solid rgba(239,68,68,.35); }
@@ -399,7 +403,7 @@
           <div><b class="s-rec">0</b><span>Sensitive found</span></div>
           <div class="masked"><b class="s-rem">0</b><span>Masked locally</span></div>
         </div>
-        <label class="d-site"><input type="checkbox" class="site-on"> Always review on <b class="site-host"></b></label>
+        <label class="d-site" title="When on, PrivSight shows you the personal data it found on this site and lets you choose what the AI may see before anything is sent."><input type="checkbox" class="site-on"><span>Let me choose what the AI sees on <b class="site-host"></b></span></label>
         <div class="d-review" hidden>
           <h4>Review before sending</h4>
           <p class="r-reason" hidden></p>
