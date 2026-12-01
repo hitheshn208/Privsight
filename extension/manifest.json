@@ -52,13 +52,20 @@
       "matches": ["<all_urls>"],
       "match_about_blank": true,
       "js": [
+        "content/pii-config.js",
+        "content/credential-autofill.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "match_about_blank": true,
+      "js": [
         "content/html2canvas.min.js",
         "content/redactor.js",
         "content/ort.wasm.min.js",
         "content/faceRedaction.js",
         "content/qrMask.js",
-        "content/pii-config.js",
-        "content/credential-autofill.js",
         "content/pii-guard.js",
         "shared/placeholders.js",
         "content/review-mode.js",

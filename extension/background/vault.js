@@ -186,8 +186,10 @@
 
   /** True when saved passwords can be read right now (vault open, or no vault yet). */
   async function isLocked() {
-    const s = await status();
-    return s.exists && !s.unlocked;
+    // Two reads (not status()'s four): this runs on every login-page load
+    const [meta, session] = await Promise.all([getMeta(), readSession()]);
+    const open = Boolean(session && session.key && Date.now() - Number(session.lastUsed || 0) <= IDLE_MS);
+    return Boolean(meta) && !open;
   }
 
   function setup(passphrase) {

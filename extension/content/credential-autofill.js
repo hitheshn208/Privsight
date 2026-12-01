@@ -30,7 +30,8 @@
   let vaultLocked = false;        // passwords are encrypted and the vault is locked
   let pendingFill = null;         // account to fill once the vault is unlocked
   let loading = null;
-  let current = null;             // the login form found on the page
+  let listRetried = false;
+  let current = null;            // the login form found on the page
   let lastAccountId = null;       // account used on this page (two-step logins)
   let filling = false;
   let userTyping = false;         // the user typed while a fill was running: hands off
@@ -120,7 +121,7 @@
     if (!el || !value) return true;
     if (userTyping) return false;
     const chars = Array.from(value);
-    const step = Math.max(14, Math.min(48, 760 / chars.length));
+    const step = Math.max(8, Math.min(28, 320 / chars.length));   // whole value in ~0.3 s
     fx.start(el, chars.length * step);
     setNative(el, '');
     el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
@@ -206,6 +207,11 @@
       accounts = resp?.ok ? resp.accounts : [];
       vaultLocked = Boolean(resp?.ok && resp.locked);
       loading = null;
+      if (!resp?.ok && !listRetried) {
+        // The background didn't answer (e.g. still starting): ask once more shortly
+        listRetried = true;
+        setTimeout(() => { accounts = null; scheduleScan(0); }, 1500);
+      }
       return accounts;
     });
     return loading;
@@ -230,10 +236,15 @@
     showKey(login.username || login.password);
   }
 
-  // Throttled (not debounced): pages that animate constantly still get checked
+  // Throttled (not debounced): pages that animate constantly still get checked.
+  // A sooner request replaces a later pending one (focus / navigation beat DOM churn).
   let scanTimer = 0;
-  const scheduleScan = (delay = 350) => {
-    if (scanTimer) return;
+  let scanDue = 0;
+  const scheduleScan = (delay = 150) => {
+    const due = Date.now() + delay;
+    if (scanTimer && scanDue <= due) return;
+    clearTimeout(scanTimer);
+    scanDue = due;
     scanTimer = setTimeout(() => {
       scanTimer = 0;
       scan().catch(() => {});
@@ -496,7 +507,12 @@
     }
   }, true);
   listen(document, 'keydown', (e) => { if (e.key === 'Escape' && pickerOpen) closePicker(); }, true);
-  listen(window, 'popstate', () => scheduleScan(200));
+  listen(window, 'popstate', () => scheduleScan(50));
+  // Single-page sites change pages without reloading (pushState): the
+  // Navigation API reports those too, so the new page is checked right away
+  if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+    listen(window.navigation, 'navigatesuccess', () => scheduleScan(50));
+  }
   // A field the page re-renders gets a fresh chance; focusing an empty login field re-checks
   listen(document, 'focusin', (e) => {
     if (e.target instanceof HTMLInputElement && (e.target.type === 'password' || TEXT_TYPES.has(e.target.type))) scheduleScan(100);
@@ -550,8 +566,12 @@
   function start() {
     (document.documentElement || document.body).appendChild(host);
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'style', 'class', 'hidden', 'disabled'] });
-    scheduleScan(250);
+    scheduleScan(0);
   }
+  // This script runs at document_start (manifest): ask for this site's saved
+  // logins now, so the background worker wakes up while the page is still
+  // loading and the key can show as soon as the form exists.
+  loadAccounts().catch(() => {});
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 
