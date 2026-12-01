@@ -54,9 +54,26 @@ The backend works out what changed on its own; `changed_since_last_step` is acce
 | `request_review` | `reason` | ask the user (Yes / No) to review the page and unmask some values; reply on the next `step` with `review_outcome` |
 | `check_calendar` | `from_date`, `to_date` (YYYY-MM-DD) | read the user's busy times (Google free/busy); reply on the next `step` with `tool_result` |
 | `add_calendar_event` | `title`, `start`, `end` (ISO with offset), `location?`, `details?` | ask the user to confirm, add the event; reply on the next `step` with `tool_result` |
+| `observe_page` | -- | reply to a planning-only `start`: send the page as the next `step` |
 | `task_complete` | `summary`, `success?` | show result |
 
 Every action carries a short `reason` for the UI.
+
+## Planning-only start (what the extension sends)
+
+The first message can carry **only the prompt** and the bare host of the current tab, with no `snapshot`:
+
+```jsonc
+{ "type": "start", "session_id": "abc", "task": "find running shoes under 3000", "domain": "www.amazon.in",
+  "memories": [...], "client_now": "2026-12-02T14:03:00+05:30", "time_zone": "Asia/Kolkata" }
+```
+
+`domain` must be a bare host name; anything else (a URL, a path, an email) is ignored. The planner makes the todo list from the prompt alone and replies with:
+
+- `observe_page`: send the page now, as a normal `step` with a `snapshot`. The actor starts from there;
+- or a first action that needs no page: `open_url` (the plan starts on another site) or `new_tab` (multi-tab plan).
+
+The extension captures and redacts the page while the planner works, so the page costs no extra wait. A `start` **with** a `snapshot` still works as before: planner and actor in one turn.
 
 ## Page changes while the agent is deciding
 

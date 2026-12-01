@@ -39,7 +39,7 @@ def finish(state: dict) -> dict:
 
     # Cross-task memory, built without an LLM call; the extension stores it.
     remember = []
-    if status == "done":
+    if status == "done" and not state.get("chat_only"):   # small talk isn't worth remembering
         remember = [f"preference: {p}" for p in state.get("preferences", [])]
         if summary:
             remember.append(f"{state.get('task', '')[:120]} -> {plain_text(summary)[:200]}")

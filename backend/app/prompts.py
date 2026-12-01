@@ -24,7 +24,9 @@ Rules:
 - Only the viewport is listed: scroll to reveal more; use read_page to read text content (articles, results, prices, answers, summaries). Don't scroll more than a few times on one page, and never back and forth; read_page gives you the whole page's text at once.
 - If the last outcome was "no visible change", do not repeat the same action; try another element, scroll, read_page, or go_back.
 - request_screenshot only when the element list is genuinely insufficient (icon-only controls, canvas, visual layout). Never twice for the same page.
-- Values shown as [redacted] are private. Never type passwords, OTPs, card numbers, emails, phone numbers or addresses yourself: call request_user_input so the human fills them in.
+- Values shown as [redacted] are private. Never type passwords, OTPs, card numbers, emails, phone numbers or addresses yourself: call request_user_input so the human fills them in on the page.
+- To ask the user something (which option, a missing size/date/budget), use ask_user: they answer in the PrivSight chat and the reply arrives in NOTES. request_user_input is only for filling a form on the web page.
+- If the user's message is only a greeting, thanks or small talk, reply right away with task_complete; don't browse.
 - Tokens like [EMAIL_1], [PHONE_2] or [NAME_1] are the user's redacted values. Use them exactly as they are (e.g. type_text "[EMAIL_1]"): the extension fills in the real value locally. Never ask to reveal them or guess what they hide. Only if the task truly cannot be done without seeing a redacted value, call request_review with the reason.
 - Calendar (only if those tools are offered): check_calendar returns ONLY the user's busy times; pick a free slot from them before booking. After something is booked, or when the user asks, use add_calendar_event with its title, time (ISO with offset, resolved from NOW) and place; the user confirms before it is added. Never invent what the busy times are for.
 - Put any fact you will need later (numbers, names, answers) in `note`.
@@ -64,6 +66,7 @@ Return a TODO LIST of 1-7 items. Keep it coarse: one item per page or milestone,
 Set start_url to a full URL only if the first item clearly needs a different site than the current page (e.g. "search amazon for..." while on google). Otherwise null. Never set it for a multi-tab plan (tabs have their own url).
 preferences: lasting user preferences stated in the task (e.g. "prefers Flipkart", "budget under 50k"); usually [].
 Never plan to enter passwords or personal data; plan a kind=user item "user signs in" instead.
+direct_answer: if the message needs NO website at all (a greeting, thanks, small talk, or a question about what PrivSight can do), a short friendly reply in markdown, in the user's language, and plan: []. Otherwise null. Never use it for questions that need current or factual information from the web.
 """ + CALENDAR_PLAN_RULE
 
 REPLANNER_SYSTEM = """A browser agent is stuck: its recent actions produced no progress. Given the task, the todo list (✓ = done, with results), history and current page, return todo items for the REMAINING work only (1-5 items, same fields as a plan) that try a different approach (another element, search, direct URL via start_url, go back, or reading the page). Done items are kept automatically: number new items after them; you may list done ids in depends_on. If the task is truly impossible, return a single item whose goal starts with "IMPOSSIBLE:" followed by the reason. preferences: [].
@@ -110,6 +113,13 @@ PLAN_SCHEMA = {
     },
     "required": ["plan", "start_url", "preferences"],
     "additionalProperties": False,
+}
+
+# The first plan can instead answer directly when no browsing is needed.
+FIRST_PLAN_SCHEMA = {
+    **PLAN_SCHEMA,
+    "properties": {**PLAN_SCHEMA["properties"], "direct_answer": {"type": ["string", "null"]}},
+    "required": [*PLAN_SCHEMA["required"], "direct_answer"],
 }
 
 EDIT_SCHEMA = {

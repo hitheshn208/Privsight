@@ -67,12 +67,17 @@ class ClientMessage(BaseModel):
     # Result of the previous calendar action (busy times / "event added" /
     # "user declined"), computed in the extension. Never contains the token.
     tool_result: Optional[str] = None
+    # The user's typed answer to the agent's ask_user question (next step only).
+    user_reply: Optional[str] = None
     # Google Calendar is connected in the extension (start, or later once connected).
     calendar_connected: bool = False
     # The user's local time (ISO 8601 with offset) and IANA time zone, so the
     # agent can resolve "tomorrow" / "next weekend".
     client_now: Optional[str] = None
     time_zone: Optional[str] = None
+    # Planning-only start (no snapshot): the bare host of the current tab
+    # ("amazon.in"), so the planner doesn't plan to re-open a site you're on.
+    domain: Optional[str] = None
 
 
 ActionType = Literal[
@@ -89,6 +94,8 @@ ActionType = Literal[
     "request_review",
     "check_calendar",
     "add_calendar_event",
+    "ask_user",
+    "observe_page",
     "task_complete",
 ]
 
@@ -105,6 +112,8 @@ class AgentAction(BaseModel):
     summary: Optional[str] = None
     success: Optional[bool] = None
     reason: Optional[str] = None
+    # ask_user: the question shown in the PrivSight chat
+    question: Optional[str] = None
     # Calendar actions
     from_date: Optional[str] = None
     to_date: Optional[str] = None

@@ -57,6 +57,7 @@ def observe(state: dict) -> dict:
     url = snapshot.get("url") or state.get("url") or ""
     page_sig = page_signature(url, elements)
     update.update(
+        page_pending=False,  # the page has now been seen (planning-only start)
         snapshot=None,  # raw snapshot isn't kept in the checkpoint
         elements=elements,
         url=url,
@@ -76,6 +77,13 @@ def observe(state: dict) -> dict:
     if outcome_note:
         state = {**state, "journal": append_journal(state, outcome_note)}
         update["journal"] = state["journal"]
+
+    # The user's chat answer to ask_user: NOTES (to use it) + RECENT
+    reply = " ".join(str(state.get("user_reply") or "").split())
+    if reply:
+        memory = [*state.get("memory", []), f"user answered: {reply[:300]}"][-MAX_MEMORY_NOTES:]
+        state = {**state, "memory": memory, "journal": append_journal(state, f"asked the user → they replied: {reply[:160]}")}
+        update["memory"], update["journal"] = state["memory"], state["journal"]
 
     # Calendar result from the extension (busy times only / added / declined):
     # into NOTES so the actor can use it, and the journal for the record

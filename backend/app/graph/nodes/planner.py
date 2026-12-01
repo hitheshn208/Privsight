@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from langchain_core.runnables import RunnableConfig
 
 from ...llm import add_turn_llm_ms, add_usage, call_json, turn_llm_ms
-from ...prompts import PLAN_SCHEMA, PLANNER_SYSTEM, host_of, is_calendar_site, now_line, short_url
+from ...prompts import FIRST_PLAN_SCHEMA, PLANNER_SYSTEM, host_of, is_calendar_site, now_line, short_url
 from ._common import clean_plan
 
 # The first turn used to run planner then actor back to back (two sequential
@@ -43,8 +43,16 @@ def _planner_input(state: dict) -> str:
     if known:
         lines.append("KNOWN FROM PAST TASKS (may be outdated):")
         lines.extend(f"- {m}" for m in known)
-    lines.append(f"CURRENT PAGE: {state.get('title') or '(untitled)'} | {short_url(state.get('url'))}")
+    if state.get("page_pending"):
+        # Planning-only start: just the bare domain, no page content yet
+        lines.append(f"CURRENT SITE: {host_of(state.get('url')) or '(none)'}")
+    else:
+        lines.append(f"CURRENT PAGE: {state.get('title') or '(untitled)'} | {short_url(state.get('url'))}")
     return "\n".join(lines)
+
+
+# Planning-only start: once the plan exists, ask the extension for the page.
+_OBSERVE = {"type": "observe_page", "reason": "Looking at the page"}
 
 
 def planner(state: dict, config: RunnableConfig) -> dict:
@@ -52,10 +60,14 @@ def planner(state: dict, config: RunnableConfig) -> dict:
     from .actor import actor  # local import keeps module load order simple
 
     if _is_trivial(state["task"]):
-        return {"plan": _provisional_plan(state)}
+        update = {"plan": _provisional_plan(state)}
+        if state.get("page_pending"):
+            update["pending_action"] = dict(_OBSERVE)
+        return update
 
     early = None
-    if _actor_would_run(state):
+    # The actor can only start early when it has a page to look at
+    if not state.get("page_pending") and _actor_would_run(state):
         early = _pool.submit(actor, {**state, "plan": _provisional_plan(state)}, config)
 
     messages = [
@@ -64,7 +76,24 @@ def planner(state: dict, config: RunnableConfig) -> dict:
     ]
     section_start = time.perf_counter()
     llm_before = turn_llm_ms()
-    data, usage = call_json("planner", messages, PLAN_SCHEMA, name="planner", meta={"session": state["session_id"]})
+    data, usage = call_json("planner", messages, FIRST_PLAN_SCHEMA, name="planner", meta={"session": state["session_id"]})
+
+    direct = str(data.get("direct_answer") or "").strip()
+    if direct:
+        # Greeting / small talk / "what can you do": answered right away, no
+        # browsing, and (on a planning-only start) no page is ever sent
+        total = usage
+        if early is not None:
+            total = add_usage(early.result().get("usage"), usage)
+        return {
+            "plan": [],
+            "status": "done",
+            "summary": direct[:2000],
+            "pending_action": {"type": "task_complete", "summary": direct[:2000], "success": True},
+            "chat_only": True,
+            "usage": add_usage(state.get("usage"), total),
+        }
+
     plan = clean_plan(data.get("plan")) or _provisional_plan(state)
     update = {
         "plan": plan,
@@ -88,11 +117,15 @@ def planner(state: dict, config: RunnableConfig) -> dict:
         # The actor's tokens were spent either way.
         update["usage"] = add_usage(acted.get("usage"), usage)
         if not navigate and not tabbed:
-            for key in ("memory", "status", "summary", "pending_action", "review_requests", "calendar_calls"):
+            for key in ("memory", "status", "summary", "pending_action", "review_requests", "calendar_calls", "questions_asked"):
                 if key in acted:
                     update[key] = acted[key]
             # The plan stays untouched: subgoal_done referred to the provisional plan.
 
     if navigate:
         update["pending_action"] = {"type": "open_url", "url": start_url, "reason": "Opening the site needed for this task"}
+    elif state.get("page_pending") and not tabbed:
+        # Multi-tab plans open their own tabs first (todo_step); otherwise the
+        # extension now sends the page it captured while this plan was made
+        update["pending_action"] = dict(_OBSERVE)
     return update
