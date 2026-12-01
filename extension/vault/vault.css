@@ -51,3 +51,8 @@
 .pf-vault-body .vf-form { max-width: 420px; }
 .is-locked-list .pf-item { opacity: .75; }
 button:disabled { opacity: .5; cursor: not-allowed; filter: none !important; transform: none !important; }
+
+/* Google Calendar card (profile/google-card.js) */
+.pf-google-note { margin-top: 12px; font-size: 12.5px; }
+#pf-google .pf-error:empty { display: none; }
+#pf-google .pf-error { margin: 8px 0 0; min-height: 0; }

@@ -36,6 +36,11 @@ def _initial_state(msg: ClientMessage) -> dict:
         "active_tab": "main",
         "review_requests": [],
         "review_outcome": None,
+        "calendar_connected": bool(msg.calendar_connected),
+        "now": (msg.client_now or "")[:40] or None,
+        "time_zone": (msg.time_zone or "")[:64] or None,
+        "calendar_calls": [],
+        "tool_result": None,
         "start_url": None,
         "memory": [],
         "journal": [],
@@ -125,7 +130,13 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
             "discarded": msg.discarded if msg.type == "step" else None,
             # Always set, so an outcome is journaled exactly once
             "review_outcome": msg.review_outcome,
+            # Always set too: a calendar result is noted exactly once
+            "tool_result": (msg.tool_result or "").strip()[:2000] or None,
         }
+        if msg.calendar_connected:
+            graph_input["calendar_connected"] = True
+        if msg.client_now:
+            graph_input["now"] = msg.client_now[:40]
         if snapshot:
             graph_input["snapshot"] = snapshot
         if msg.task_update and msg.task_update.strip():

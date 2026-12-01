@@ -63,4 +63,9 @@ class AgentState(TypedDict, total=False):
     remember: list[str]              # cross-task memory entries, set by finish
     review_requests: list[str]       # page_sigs where the agent asked for review (max 2 per task)
     review_outcome: Optional[str]    # "reviewed" / "declined", set by the API layer for one turn
+    calendar_connected: bool         # Google Calendar connected in the extension
+    now: Optional[str]               # user's local time (ISO with offset), refreshed each step
+    time_zone: Optional[str]         # user's IANA time zone
+    calendar_calls: list[str]        # "check:<from>:<to>" / "add", to limit repeats
+    tool_result: Optional[str]       # calendar result from the extension, set by the API layer for one turn
     usage: dict

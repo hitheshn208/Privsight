@@ -75,6 +75,29 @@ TOOLS = [
         "need to type: type their [TYPE_N] token instead. The user may say no.",
     ),
     _tool(
+        "check_calendar",
+        "Get the user's BUSY times from their Google Calendar between two dates (only times, never event details). "
+        "Use before booking or suggesting a time when the user wants a slot they are free for. The result arrives in NOTES.",
+        {
+            "from_date": {"type": "string", "description": "First day, YYYY-MM-DD."},
+            "to_date": {"type": "string", "description": "Last day, YYYY-MM-DD (at most 31 days after from_date)."},
+        },
+        ["from_date", "to_date"],
+    ),
+    _tool(
+        "add_calendar_event",
+        "Add an event to the user's Google Calendar. Only after something was booked or the user asked for it; "
+        "the user confirms before it is added. Use [TYPE_N] tokens as they are.",
+        {
+            "title": {"type": "string"},
+            "start": {"type": "string", "description": "ISO 8601 with UTC offset, e.g. 2026-12-05T16:00:00+05:30."},
+            "end": {"type": "string", "description": "ISO 8601 with UTC offset, after start."},
+            "location": {"type": "string"},
+            "details": {"type": "string", "description": "Short description (booking reference, link)."},
+        },
+        ["title", "start", "end"],
+    ),
+    _tool(
         "task_complete",
         "Finish. Put the answer or a short result summary in `summary`, as markdown (see the answer format rule). success=false if the task is impossible.",
         {"summary": {"type": "string"}, "success": {"type": "boolean"}},

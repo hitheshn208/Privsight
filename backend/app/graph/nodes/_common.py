@@ -1,5 +1,5 @@
 from ...config import LLM_VISION, MAX_JOURNAL_STORED, MAX_MEMORY_NOTES, MAX_SCREENSHOTS
-from ...prompts import _clip, short_url, strip_fragment
+from ...prompts import _clip, is_calendar_site, short_url, strip_fragment
 
 MAX_SCROLL_DOWNS_PER_PAGE = 5
 
@@ -103,6 +103,8 @@ def _tab_label(raw) -> str | None:
 
 def _todo_url(raw) -> str | None:
     url = str(raw or "").strip()
+    if is_calendar_site(url):
+        return None   # the calendar tools are used instead of the calendar website
     return url[:300] if url.startswith(("http://", "https://")) else None
 
 

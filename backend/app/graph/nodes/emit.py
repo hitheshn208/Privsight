@@ -14,8 +14,8 @@ def emit(state: dict) -> dict:
     action = state["pending_action"]
     update: dict = {"total_steps": state.get("total_steps", 0) + 1}
 
-    if action["type"] == "request_review":
-        pass  # nothing on the page changes; the next step reports the user's choice
+    if action["type"] in ("request_review", "check_calendar", "add_calendar_event"):
+        pass  # nothing on the page changes; the next step reports the user's choice / the result
     elif action["type"] == "request_screenshot":
         update["screenshot_sigs"] = [*state.get("screenshot_sigs", []), state.get("page_sig")][-20:]
         update["screenshots_used"] = state.get("screenshots_used", 0) + 1

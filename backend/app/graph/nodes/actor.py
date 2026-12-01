@@ -1,5 +1,8 @@
 """The one LLM call per step: pick the next browser action via a tool call."""
 
+import re
+from datetime import date, datetime
+
 from langchain_core.runnables import RunnableConfig
 
 from ...config import IMAGE_DETAIL, LLM_VISION
@@ -14,6 +17,73 @@ _ACTION_FIELDS = set(AgentAction.model_fields) - {"type"}
 MAX_REVIEW_REQUESTS = 2
 # Text-only models (LLM_VISION=0) are never offered a screenshot.
 _TOOLS = TOOLS if LLM_VISION else [t for t in TOOLS if t["function"]["name"] != "request_screenshot"]
+
+# Calendar tools are offered only when the user connected Google Calendar, or
+# the task is about time / scheduling (then the extension offers to connect).
+CALENDAR_TOOLS = {"check_calendar", "add_calendar_event"}
+_TOOLS_NO_CAL = [t for t in _TOOLS if t["function"]["name"] not in CALENDAR_TOOLS]
+_CAL_HINT = re.compile(
+    r"\b(calendar|schedule|scheduling|free|busy|available|availability|slot|meeting|appointment|remind(?:er)?)\b", re.I)
+MAX_CALENDAR_ADDS = 3
+MAX_CALENDAR_DAYS = 31
+
+
+def calendar_offered(state: dict) -> bool:
+    return bool(state.get("calendar_connected")) or bool(_CAL_HINT.search(state.get("task") or ""))
+
+
+def _tools_for(state: dict) -> list[dict]:
+    return _TOOLS if calendar_offered(state) else _TOOLS_NO_CAL
+
+
+def _day(value) -> date | None:
+    try:
+        return date.fromisoformat(str(value or "").strip()[:10])
+    except ValueError:
+        return None
+
+
+def _moment(value) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else None   # needs an offset: no guessing the time zone
+
+
+def _calendar_error(name: str, args: dict, state: dict) -> str | None:
+    calls = state.get("calendar_calls", [])
+    if name == "check_calendar":
+        first, last = _day(args.get("from_date")), _day(args.get("to_date"))
+        if not first or not last or last < first:
+            return "check_calendar needs from_date and to_date as YYYY-MM-DD, with to_date not before from_date."
+        if (last - first).days > MAX_CALENDAR_DAYS:
+            return f"check_calendar covers at most {MAX_CALENDAR_DAYS} days; ask for a shorter range."
+        if f"check:{first}:{last}" in calls:
+            return "You already checked this range; the busy times are in NOTES. Use them."
+        return None
+    # add_calendar_event
+    if not str(args.get("title") or "").strip():
+        return "add_calendar_event needs a title."
+    start, end = _moment(args.get("start")), _moment(args.get("end"))
+    if not start or not end:
+        return "add_calendar_event needs start and end in ISO 8601 with a UTC offset, e.g. 2026-12-05T16:00:00+05:30."
+    if end <= start:
+        return "add_calendar_event: end must be after start."
+    if (end - start).days > 14:
+        return "add_calendar_event: that event is too long; check start and end."
+    if calls.count("add") >= MAX_CALENDAR_ADDS:
+        return "You already added enough calendar events for this task. Finish with task_complete."
+    return None
+
+
+def _calendar_key(action: dict) -> str:
+    if action["type"] == "check_calendar":
+        return f"check:{_day(action.get('from_date'))}:{_day(action.get('to_date'))}"
+    return "add"
 
 
 def _to_action(call: dict) -> dict:
@@ -31,6 +101,12 @@ def _validate(call: dict | None, state: dict, image_attached: bool) -> str | Non
     name, args = call["name"], call["arguments"]
     if name not in ACTION_TOOL_NAMES:
         return f"Unknown tool {name!r}."
+    if name in CALENDAR_TOOLS:
+        if not calendar_offered(state):
+            return "Calendar tools are not available for this task."
+        error = _calendar_error(name, args, state)
+        if error:
+            return error
 
     if name in ("click", "type_text"):
         ids = {el["id"] for el in state.get("elements", [])}
@@ -50,7 +126,7 @@ def _validate(call: dict | None, state: dict, image_attached: bool) -> str | Non
             return ("You already asked the user to review redacted data. Continue with the [TYPE_N] tokens as they are, "
                     "or finish with task_complete explaining what you could not see.")
 
-    if name not in ("task_complete", "read_page", "request_screenshot", "request_review"):
+    if name not in ("task_complete", "read_page", "request_screenshot", "request_review", *CALENDAR_TOOLS):
         action = _to_action(call)
         return loop_error(state, action, describe_action(action, state))
     return None
@@ -82,7 +158,8 @@ def actor(state: dict, config: RunnableConfig) -> dict:
     messages = [{"role": "system", "content": ACTOR_SYSTEM}, {"role": "user", "content": content}]
     meta = {"session": state["session_id"], "image": bool(image_url), "step": state.get("total_steps", 0)}
 
-    call, usage = call_tools(messages, _TOOLS, node="actor", meta=meta)
+    tools = _tools_for(state)
+    call, usage = call_tools(messages, tools, node="actor", meta=meta)
     totals = add_usage(state.get("usage"), usage)
 
     error = _validate(call, state, bool(image_url))
@@ -97,7 +174,7 @@ def actor(state: dict, config: RunnableConfig) -> dict:
                                 "function": {"name": call["name"], "arguments": call["raw_arguments"]}}],
             })
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": error})
-        call, usage = call_tools(messages, _TOOLS, node="actor_retry", meta=meta)
+        call, usage = call_tools(messages, tools, node="actor_retry", meta=meta)
         totals = add_usage(totals, usage)
         if _validate(call, state, bool(image_url)):
             call = None
@@ -116,6 +193,8 @@ def actor(state: dict, config: RunnableConfig) -> dict:
     action = _to_action(call)
     if action["type"] == "request_review":
         update["review_requests"] = [*state.get("review_requests", []), state.get("page_sig")][-5:]
+    if action["type"] in CALENDAR_TOOLS:
+        update["calendar_calls"] = [*state.get("calendar_calls", []), _calendar_key(action)][-20:]
     if action["type"] == "task_complete":
         success = action.get("success") is not False
         update.update(status="done" if success else "failed", summary=action.get("summary") or "Task finished.")

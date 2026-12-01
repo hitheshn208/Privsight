@@ -4,6 +4,7 @@ Prompt layout is cache-friendly: the system prompt (and tool list) never
 change, all per-turn data goes in the final user message."""
 
 import hashlib
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from .config import MAX_ELEMENTS, MAX_JOURNAL_IN_PROMPT, MAX_LABEL_CHARS
@@ -25,9 +26,32 @@ Rules:
 - request_screenshot only when the element list is genuinely insufficient (icon-only controls, canvas, visual layout). Never twice for the same page.
 - Values shown as [redacted] are private. Never type passwords, OTPs, card numbers, emails, phone numbers or addresses yourself: call request_user_input so the human fills them in.
 - Tokens like [EMAIL_1], [PHONE_2] or [NAME_1] are the user's redacted values. Use them exactly as they are (e.g. type_text "[EMAIL_1]"): the extension fills in the real value locally. Never ask to reveal them or guess what they hide. Only if the task truly cannot be done without seeing a redacted value, call request_review with the reason.
+- Calendar (only if those tools are offered): check_calendar returns ONLY the user's busy times; pick a free slot from them before booking. After something is booked, or when the user asks, use add_calendar_event with its title, time (ISO with offset, resolved from NOW) and place; the user confirms before it is added. Never invent what the busy times are for.
 - Put any fact you will need later (numbers, names, answers) in `note`.
 - Call task_complete as soon as the task is done, with the answer/result in summary. If it is impossible, task_complete with success=false and the reason.
 - """ + ANSWER_FORMAT
+
+# Shared by the planner, replanner and goal-edit prompts. The agent has
+# built-in calendar tools (background/google.js in the extension): plans must
+# use them, never the Google Calendar website (which would show the calendar's
+# contents on screen and is slower).
+CALENDAR_PLAN_RULE = (
+    "Calendar: the agent has built-in calendar tools: it can check the user's BUSY times and add an event to their "
+    "Google Calendar (the user confirms). For anything about the user's calendar, schedule or free time, plan an act "
+    'item such as "Check when the user is free on Saturday (calendar tool)" or "Add the booking to the calendar '
+    '(calendar tool)" with url null. Never plan to open calendar.google.com or any other calendar website.'
+)
+
+CALENDAR_SITES = ("calendar.google.com",)
+
+
+def is_calendar_site(url: str | None) -> bool:
+    """Google Calendar's website: never opened by a plan (the calendar tools are used instead)."""
+    parts = urlsplit(str(url or "").strip())
+    host = parts.netloc.lower().split(":")[0]
+    host = host[4:] if host.startswith("www.") else host
+    return host in CALENDAR_SITES or (host == "google.com" and parts.path.lower().startswith("/calendar"))
+
 
 PLANNER_SYSTEM = """You plan tasks for a browser agent that acts one step at a time (click, type, scroll, open_url, go_back, read_page).
 Return a TODO LIST of 1-7 items. Keep it coarse: one item per page or milestone, never per click. Each item has:
@@ -39,16 +63,19 @@ Return a TODO LIST of 1-7 items. Keep it coarse: one item per page or milestone,
 - depends_on: ids of earlier items this one needs; a final compare item depends on the items whose results it combines.
 Set start_url to a full URL only if the first item clearly needs a different site than the current page (e.g. "search amazon for..." while on google). Otherwise null. Never set it for a multi-tab plan (tabs have their own url).
 preferences: lasting user preferences stated in the task (e.g. "prefers Flipkart", "budget under 50k"); usually [].
-Never plan to enter passwords or personal data; plan a kind=user item "user signs in" instead."""
+Never plan to enter passwords or personal data; plan a kind=user item "user signs in" instead.
+""" + CALENDAR_PLAN_RULE
 
-REPLANNER_SYSTEM = """A browser agent is stuck: its recent actions produced no progress. Given the task, the todo list (✓ = done, with results), history and current page, return todo items for the REMAINING work only (1-5 items, same fields as a plan) that try a different approach (another element, search, direct URL via start_url, go back, or reading the page). Done items are kept automatically: number new items after them; you may list done ids in depends_on. If the task is truly impossible, return a single item whose goal starts with "IMPOSSIBLE:" followed by the reason. preferences: []."""
+REPLANNER_SYSTEM = """A browser agent is stuck: its recent actions produced no progress. Given the task, the todo list (✓ = done, with results), history and current page, return todo items for the REMAINING work only (1-5 items, same fields as a plan) that try a different approach (another element, search, direct URL via start_url, go back, or reading the page). Done items are kept automatically: number new items after them; you may list done ids in depends_on. If the task is truly impossible, return a single item whose goal starts with "IMPOSSIBLE:" followed by the reason. preferences: [].
+""" + CALENDAR_PLAN_RULE
 
 REPLAN_EDIT_SYSTEM = """The user changed or refined the goal of a running browser task. Given the old task, the user's new instruction, the todo list (✓ = done, with results), notes and current page, return:
 - task: the full updated task in one sentence (old task merged with the new instruction; the new instruction wins on conflicts).
 - plan: todo items for the REMAINING work only (1-7 items, same fields as a plan). Done items are kept automatically: number new items after them and reuse their results via depends_on where useful. Continue from the current page when possible.
 - start_url: only if the next item needs another site; otherwise null.
 - preferences: lasting user preferences stated in the new instruction; usually [].
-If the new goal cannot be done, return one item whose goal starts with "IMPOSSIBLE:" followed by the reason."""
+If the new goal cannot be done, return one item whose goal starts with "IMPOSSIBLE:" followed by the reason.
+""" + CALENDAR_PLAN_RULE
 
 COMPARE_SYSTEM = """You finish a browser task by combining results the agent already collected (one per todo item, possibly from different sites/tabs) and its notes. Answer the user's task directly and concisely (max 150 words). Compare like with like, name the source of each value, and say clearly when a value is missing. Do not invent data.
 """ + ANSWER_FORMAT
@@ -236,11 +263,29 @@ def _current_index(plan: list[dict]) -> int | None:
     return current_index(plan)
 
 
+def now_line(state: dict) -> str:
+    """'Wed 2 Dec 2026 14:03 (Asia/Kolkata)' from the user's clock, or ''."""
+    raw = state.get("now")
+    if not raw:
+        return ""
+    try:
+        moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    offset = moment.strftime("%z")
+    offset = f"UTC{offset[:3]}:{offset[3:]}" if offset else ""
+    zone = state.get("time_zone") or offset
+    return f"{moment.strftime('%a')} {moment.day} {moment.strftime('%b %Y %H:%M')}" + (f" ({zone}{', ' + offset if zone != offset and offset else ''})" if zone else "")
+
+
 def render_actor_context(state: dict, feedback: str | None = None) -> str:
     journal = state.get("journal", [])[-MAX_JOURNAL_IN_PROMPT:]
     memory = state.get("memory", [])
-    sections = [
-        f"TASK: {state['task']}",
+    sections = [f"TASK: {state['task']}"]
+    now = now_line(state)
+    if now:
+        sections.append(f"NOW: {now}")
+    sections += [
         f"PLAN:\n{render_plan(state.get('plan', []), _current_index(state.get('plan', [])))}",
     ]
     if memory:

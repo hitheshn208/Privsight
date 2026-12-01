@@ -3,6 +3,7 @@ outcome by comparing page signatures (replaces the old verify node, which
 relied on index-based diffs and always-null form values)."""
 
 from ...prompts import compact_elements, element_hashes, overlap, page_signature, short_url, strip_fragment
+from ...config import MAX_MEMORY_NOTES
 from ._common import append_journal
 
 # Below this element-set similarity the page counts as really changed. Only
@@ -75,6 +76,14 @@ def observe(state: dict) -> dict:
     if outcome_note:
         state = {**state, "journal": append_journal(state, outcome_note)}
         update["journal"] = state["journal"]
+
+    # Calendar result from the extension (busy times only / added / declined):
+    # into NOTES so the actor can use it, and the journal for the record
+    tool_note = " ".join(str(state.get("tool_result") or "").split())
+    if tool_note:
+        memory = [*state.get("memory", []), f"calendar: {tool_note[:400]}"][-MAX_MEMORY_NOTES:]
+        state = {**state, "memory": memory, "journal": append_journal(state, f"calendar → {tool_note[:160]}")}
+        update["memory"], update["journal"] = state["memory"], state["journal"]
 
     last = state.get("last_action")
     if state.get("incoming") == "step" and last and state.get("discarded"):

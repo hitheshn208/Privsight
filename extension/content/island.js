@@ -789,11 +789,15 @@
     text.className = 'ask-text';
     text.textContent = ask.text || '';
     textBox.append(title, text);
-    if (ask.kind !== 'review') addFillButton(textBox);
+    const yesNo = {
+      review: [['yes', 'Yes, let me review', true], ['no', 'No, keep it redacted', false]],
+      google: [['yes', 'Connect Google Calendar', true], ['no', 'Skip', false]],
+      calendar: [['yes', 'Add to calendar', true], ['no', "Don't add", false]],
+    }[ask.kind];
+    if (!yesNo) addFillButton(textBox);
 
-    const buttons = ask.kind === 'review'
-      ? [['yes', 'Yes, let me review', true], ['no', 'No, keep it redacted', false]]
-      : [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
+    const buttons = yesNo
+      || [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
     for (const [answer, label, primary] of buttons) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -838,7 +842,7 @@
     container.replaceChildren(...state.messages.map((m) => {
       // Final answers are markdown; rendered without innerHTML (shared/markdown.js)
       // (a failed task's reason comes from the same prompt, so it may be markdown too)
-      if (md && (m.kind === 'answer' || (m.kind === 'error' && md.looksLikeMarkdown(m.text)))) {
+      if (md && (m.kind === 'answer' || m.kind === 'calendar' || (m.kind === 'error' && md.looksLikeMarkdown(m.text)))) {
         const div = document.createElement('div');
         div.className = `msg ${m.role} ${m.kind} md`;
         div.append(md.renderMarkdown(m.text, document));

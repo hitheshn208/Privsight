@@ -7,6 +7,7 @@ from ...prompts import (
     REPLANNER_SYSTEM,
     _clip,
     host_of,
+    is_calendar_site,
     render_elements,
     render_plan,
     short_url,
@@ -45,7 +46,7 @@ def _apply_plan(state: dict, data: dict, update: dict, journal_prefix: str, reas
         update["preferences"] = list(dict.fromkeys([*state.get("preferences", []), *prefs]))[-5:]
 
     start_url = (data.get("start_url") or "").strip()
-    if start_url and host_of(start_url) != host_of(state.get("url")):
+    if start_url and not is_calendar_site(start_url) and host_of(start_url) != host_of(state.get("url")):
         update["pending_action"] = {"type": "open_url", "url": start_url, "reason": reason}
     return update
 

@@ -9,7 +9,7 @@
  */
 
 // Backend client (AgentBackendClient), local trace store and the agent runner
-importScripts('../shared/trace-store.js', '../shared/memory-store.js', '../shared/placeholders.js', '../sidepanel/session.js', 'agent-runner.js', '../shared/vault-crypto.js', 'vault.js', 'credentials.js');
+importScripts('../shared/trace-store.js', '../shared/memory-store.js', '../shared/placeholders.js', '../sidepanel/session.js', 'agent-runner.js', '../shared/vault-crypto.js', 'vault.js', 'credentials.js', 'google.js');
 
 // ── Extension icon toggles the floating island ───────────
 // The side panel is retired; make sure a panel behaviour saved by an older

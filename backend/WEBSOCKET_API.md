@@ -52,6 +52,8 @@ The backend works out what changed on its own; `changed_since_last_step` is acce
 | `request_screenshot` | -- | reply with `screenshot` (same step, same element numbering) |
 | `request_user_input` | `message` | pause, let user fill form, then send `step` |
 | `request_review` | `reason` | ask the user (Yes / No) to review the page and unmask some values; reply on the next `step` with `review_outcome` |
+| `check_calendar` | `from_date`, `to_date` (YYYY-MM-DD) | read the user's busy times (Google free/busy); reply on the next `step` with `tool_result` |
+| `add_calendar_event` | `title`, `start`, `end` (ISO with offset), `location?`, `details?` | ask the user to confirm, add the event; reply on the next `step` with `tool_result` |
 | `task_complete` | `summary`, `success?` | show result |
 
 Every action carries a short `reason` for the UI.
@@ -124,3 +126,21 @@ The step after a review, or after the user answers a `request_review`, carries t
 ```
 
 The backend refuses a second `request_review` on the same page state, and allows at most 2 per task.
+
+## Google Calendar
+
+The extension signs in with `chrome.identity` and calls Google itself. The OAuth token never reaches the backend. The backend only gets:
+
+- on `start`: `calendar_connected` (bool), `client_now` (the user's local time, ISO 8601 with offset) and `time_zone` (IANA). Steps may repeat `calendar_connected` (once the user connects mid-task) and `client_now`;
+- on the `step` after a calendar action: `tool_result`, a short text (max 2000 chars).
+
+```jsonc
+{ "type": "start", "session_id": "abc", "task": "book a haircut when I'm free", "calendar_connected": true,
+  "client_now": "2026-12-02T14:03:00+05:30", "time_zone": "Asia/Kolkata", "snapshot": { ... } }
+
+{ "type": "step", "session_id": "abc",
+  "tool_result": "Busy times (Asia/Kolkata), nothing else is known about them: Sat 5 Dec: 10:00–12:00; Sun 6 Dec: free all day.",
+  "snapshot": { ... } }
+```
+
+`tool_result` is busy times only (free/busy has no titles, people or places), `event added: <title> (<time>)`, `the user declined to add the event`, or a short failure reason. Calendar tools are offered to the model only when `calendar_connected` is true or the task is about time / scheduling. The backend checks the dates, allows each `check_calendar` range once and at most 3 `add_calendar_event` per task. The extension asks the user to confirm every event before adding it.

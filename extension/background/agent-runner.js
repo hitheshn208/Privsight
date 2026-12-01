@@ -570,6 +570,10 @@
       if (r.reviewAskResolver) r.reviewAskResolver(answer === 'yes' || answer === 'ok');
       return;
     }
+    if (ui.ask.kind === 'google' || ui.ask.kind === 'calendar') {
+      if (r.googleAskResolver) r.googleAskResolver(answer === 'yes');
+      return;
+    }
     if (answer === 'stop') {
       if (r.userResumeResolver) r.userResumeResolver('stop');
       return;
@@ -951,6 +955,108 @@
     });
   }
 
+  // ── Google Calendar (background/google.js) ──────────────────
+  /** The user's local time as ISO 8601 with offset, e.g. 2026-12-02T14:03:00+05:30. */
+  function localIsoNow(d = new Date()) {
+    const pad = (n) => String(Math.floor(Math.abs(n))).padStart(2, '0');
+    const off = -d.getTimezoneOffset();
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+      + `${off >= 0 ? '+' : '-'}${pad(off / 60)}:${pad(off % 60)}`;
+  }
+
+  /** Yes / no card in the island for calendar questions (kind 'google' or 'calendar'). */
+  function askCalendar(r, ask) {
+    return new Promise((resolve) => {
+      r.googleAskResolver = (yes) => {
+        r.googleAskResolver = null;
+        ui.ask = null;
+        if (!r.aborted) ui.phase = 'working';
+        publish();
+        resolve(Boolean(yes));
+      };
+      showAsk(ask);
+    });
+  }
+
+  function googleErrorText(res) {
+    switch (res && res.error) {
+      case 'not_configured': return 'Google Calendar is not set up in this copy of PrivSight yet (no OAuth client ID).';
+      case 'chrome_signed_out': return 'Sign in to Chrome with your Google account first, then try again.';
+      case 'cancelled': return 'Google sign-in was cancelled or blocked. While PrivSight is in testing, only accounts added as test users can sign in.';
+      case 'missing_scopes': return 'PrivSight needs both calendar permissions (see busy times, add events). Please connect again and keep both ticked.';
+      default: return 'Could not connect Google Calendar. Please try again.';
+    }
+  }
+
+  const mdEscape = (s) => String(s || '').replace(/([\\`*_[\]()#|~>])/g, '\\$1');
+
+  /**
+   * Runs a calendar action. Returns the short result for the agent: busy
+   * times only, or what happened. Never the token, never real values the
+   * agent only knows as [TYPE_N] tokens, never the event link.
+   */
+  async function runCalendarAction(r, action) {
+    const G = self.PrivSightGoogle;
+    const cal = action.calendar || {};
+    if (!G) return 'Google Calendar is not available; continue without it';
+    if (!G.configured()) {
+      addMessage('agent', googleErrorText({ error: 'not_configured' }), 'error');
+      return 'Google Calendar is not set up; continue without it';
+    }
+    if (!(await G.status()).connected) {
+      const yes = await askCalendar(r, {
+        kind: 'google',
+        title: 'Connect Google Calendar?',
+        text: `${action.reasoning || 'The agent wants to use your calendar for this task.'}\n\n`
+          + 'PrivSight only sees when you are busy (never event names, people or places) and adds events only after you click Add. '
+          + 'The sign-in stays in Chrome and is never sent to the AI.',
+      });
+      if (r.aborted) return null;
+      if (!yes) return 'the user chose not to connect Google Calendar; continue without it';
+      setStatus('Connecting Google Calendar');
+      const res = await G.connect();
+      if (r.aborted) return null;
+      if (!res.ok) {
+        addMessage('agent', googleErrorText(res), 'error');
+        return 'Google Calendar could not be connected; continue without it';
+      }
+      r.calendarConnected = true;
+    }
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    if (action.type === 'CHECK_CALENDAR') {
+      setStatus('Checking when you are busy');
+      const res = await G.freeBusy(cal.from_date, cal.to_date, tz);
+      return res.ok ? res.text : `the calendar check failed (${res.error})`;
+    }
+
+    // ADD_CALENDAR_EVENT: real values are filled in here, locally, for the card and the event only
+    const fill = (v) => (v && r.placeholders.size && typeof PrivSightPlaceholders !== 'undefined'
+      ? PrivSightPlaceholders.fillPlaceholders(v, r.placeholders) : v);
+    const event = { ...cal, title: fill(cal.title), location: fill(cal.location), details: fill(cal.details) };
+    const when = G.describeRange(event.start, event.end, tz);
+    const yes = await askCalendar(r, {
+      kind: 'calendar',
+      title: 'Add to your Google Calendar?',
+      text: [event.title, when, event.location, event.details].filter(Boolean).join('\n'),
+    });
+    if (r.aborted) return null;
+    if (!yes) {
+      addMessage('agent', 'OK, nothing was added to your calendar.', 'stopped');
+      return 'the user declined to add the event';
+    }
+    setStatus('Adding it to your calendar');
+    const res = await G.createEvent(event, tz);
+    if (!res.ok) {
+      addMessage('agent', `Could not add the event to your calendar (${res.error}).`, 'error');
+      return `adding the event failed (${res.error})`;
+    }
+    // Shown in the island only (kind 'calendar' is never sent back as chat context)
+    addMessage('agent', `📅 Added to your calendar: **${mdEscape(event.title)}**, ${when}`
+      + (res.htmlLink ? ` · [Open in Google Calendar](${res.htmlLink})` : ''), 'calendar');
+    return `event added: ${cal.title} (${when})`;
+  }
+
   // ══════════════════════════════════════════════════════════════
   // AGENT LOOP
   // ══════════════════════════════════════════════════════════════
@@ -992,6 +1098,8 @@
       // Review mode: token -> real value, memory only (never stored, never sent)
       placeholders: new Map(), reviewArmed: reviewArmedNext, agentReview: false, agentReviewReason: null,
       reviewOutcome: null, reviewResolver: null, reviewAskResolver: null,
+      // Google Calendar: result of the last calendar action, sent with the next step
+      toolResult: null, calendarConnected: false, googleAskResolver: null,
     };
     reviewArmedNext = false;
     // Review may come up on this task: start loading the name finder now
@@ -1034,7 +1142,9 @@
   const CONTEXT_TURNS = 8;
   const CONTEXT_CHARS = 2000;
   function withChatContext(prompt) {
-    const turns = ui.messages.filter((m) => m.role === 'user' || (m.role === 'agent' && !m.kind)).slice(-CONTEXT_TURNS);
+    // Final answers ('answer') count as context; calendar confirmations ('calendar')
+    // never do: they show the real, unmasked event details locally only
+    const turns = ui.messages.filter((m) => m.role === 'user' || (m.role === 'agent' && (!m.kind || m.kind === 'answer'))).slice(-CONTEXT_TURNS);
     if (!turns.length) return prompt;
     const lines = [];
     let size = 0;
@@ -1197,8 +1307,16 @@
           page: { url: capturedState.url, title: capturedState.title, tab: r.activeTab },
           discarded: discardedReason,
           reviewOutcome: r.reviewOutcome,
+          toolResult: r.toolResult,
+          clientNow: localIsoNow(),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         };
         r.reviewOutcome = null;
+        r.toolResult = null;
+        if (stepCount === 0 && self.PrivSightGoogle) {
+          r.calendarConnected = Boolean((await self.PrivSightGoogle.status().catch(() => ({}))).connected);
+        }
+        turnPayload.calendarConnected = r.calendarConnected;
         if (stepCount === 0 && memoryStore) {
           turnPayload.memories = await memoryStore.pick(taskGoal, capturedState.url || r.startUrl).catch(() => []);
         }
@@ -1295,6 +1413,10 @@
             }
             break;
           }
+          case 'CHECK_CALENDAR':
+          case 'ADD_CALENDAR_EVENT':
+            r.toolResult = await runCalendarAction(r, turnResponse);
+            break;
           case 'GO_BACK':
           case 'GO_FORWARD':
             execResult = await executeHistoryAction(r, turnResponse.type);
@@ -1405,6 +1527,7 @@
     if (r.userResumeResolver) r.userResumeResolver('cancel');
     if (r.reviewResolver) r.reviewResolver('cancel');
     if (r.reviewAskResolver) r.reviewAskResolver(false);
+    if (r.googleAskResolver) r.googleAskResolver(false);
     sendToTab(r.tabId, { type: 'REVIEW_CANCEL' }, 800);
     clearReviewMemory(r);
     ui.review = null;

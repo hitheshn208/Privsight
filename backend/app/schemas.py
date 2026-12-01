@@ -64,6 +64,15 @@ class ClientMessage(BaseModel):
     # Review mode: the user reviewed the page and unmasked some values
     # ("reviewed"), or declined the agent's request_review ("declined").
     review_outcome: Optional[Literal["reviewed", "declined"]] = None
+    # Result of the previous calendar action (busy times / "event added" /
+    # "user declined"), computed in the extension. Never contains the token.
+    tool_result: Optional[str] = None
+    # Google Calendar is connected in the extension (start, or later once connected).
+    calendar_connected: bool = False
+    # The user's local time (ISO 8601 with offset) and IANA time zone, so the
+    # agent can resolve "tomorrow" / "next weekend".
+    client_now: Optional[str] = None
+    time_zone: Optional[str] = None
 
 
 ActionType = Literal[
@@ -78,6 +87,8 @@ ActionType = Literal[
     "request_screenshot",
     "request_user_input",
     "request_review",
+    "check_calendar",
+    "add_calendar_event",
     "task_complete",
 ]
 
@@ -94,6 +105,14 @@ class AgentAction(BaseModel):
     summary: Optional[str] = None
     success: Optional[bool] = None
     reason: Optional[str] = None
+    # Calendar actions
+    from_date: Optional[str] = None
+    to_date: Optional[str] = None
+    title: Optional[str] = None
+    start: Optional[str] = None
+    end: Optional[str] = None
+    location: Optional[str] = None
+    details: Optional[str] = None
 
 
 class TodoOut(BaseModel):

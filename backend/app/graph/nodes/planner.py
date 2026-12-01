@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from langchain_core.runnables import RunnableConfig
 
 from ...llm import add_turn_llm_ms, add_usage, call_json, turn_llm_ms
-from ...prompts import PLAN_SCHEMA, PLANNER_SYSTEM, host_of, short_url
+from ...prompts import PLAN_SCHEMA, PLANNER_SYSTEM, host_of, is_calendar_site, now_line, short_url
 from ._common import clean_plan
 
 # The first turn used to run planner then actor back to back (two sequential
@@ -36,6 +36,9 @@ def _actor_would_run(state: dict) -> bool:
 
 def _planner_input(state: dict) -> str:
     lines = [f"TASK: {state['task']}"]
+    now = now_line(state)
+    if now:
+        lines.append(f"NOW: {now}")
     known = state.get("long_memory") or []
     if known:
         lines.append("KNOWN FROM PAST TASKS (may be outdated):")
@@ -73,6 +76,8 @@ def planner(state: dict, config: RunnableConfig) -> dict:
     # actor's answer when the planner already knows where to go.
     tabbed = any(item.get("tab") for item in plan)
     start_url = "" if tabbed else (data.get("start_url") or plan[0].get("url") or "").strip()
+    if is_calendar_site(start_url):
+        start_url = ""   # calendar tools, not the calendar website
     navigate = bool(start_url and host_of(start_url) != host_of(state.get("url")))
 
     if early is not None:
@@ -83,7 +88,7 @@ def planner(state: dict, config: RunnableConfig) -> dict:
         # The actor's tokens were spent either way.
         update["usage"] = add_usage(acted.get("usage"), usage)
         if not navigate and not tabbed:
-            for key in ("memory", "status", "summary", "pending_action", "review_requests"):
+            for key in ("memory", "status", "summary", "pending_action", "review_requests", "calendar_calls"):
                 if key in acted:
                     update[key] = acted[key]
             # The plan stays untouched: subgoal_done referred to the provisional plan.

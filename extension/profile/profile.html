@@ -38,6 +38,22 @@
       <div class="pf-vault-body" id="pf-vault-body"></div>
     </section>
 
+    <section class="pf-card" id="pf-google" aria-live="polite">
+      <div class="pf-vault-state">
+        <div>
+          <h2>Google Calendar</h2>
+          <p id="pf-google-text">Checking…</p>
+        </div>
+        <span class="pf-vault-badge" id="pf-google-badge"></span>
+        <div class="pf-vault-actions">
+          <button type="button" class="pf-btn pf-btn--primary pf-btn--sm" id="pf-google-connect" hidden>Connect</button>
+          <button type="button" class="pf-btn pf-btn--danger pf-btn--sm" id="pf-google-disconnect" hidden>Disconnect</button>
+        </div>
+      </div>
+      <p class="pf-google-note">PrivSight can see only <b>when</b> you are busy, never event names, people or places, and adds an event only after you click Add. The sign-in stays in Chrome and is never sent to PrivSight's server or the AI.</p>
+      <p class="pf-error" id="pf-google-error" role="alert"></p>
+    </section>
+
     <section class="pf-card pf-row">
       <div>
         <h2>Warn before sending personal data</h2>
@@ -100,5 +116,6 @@
   <script src="../shared/vault-crypto.js"></script>
   <script src="../vault/vault-form.js"></script>
   <script src="profile.js"></script>
+  <script src="google-card.js"></script>
 </body>
 </html>
