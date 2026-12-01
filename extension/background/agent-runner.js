@@ -353,6 +353,8 @@
     }
 
     await waitForTabReady(tab.id);
+    // Stopped while the page was loading: don't scan (a scan puts the page lock back)
+    if (r.aborted) throw new Error('Task stopped');
 
     return new Promise((resolve, reject) => {
       function attempt(attemptsLeft) {
@@ -381,6 +383,7 @@
 
   /** Asks the content script to execute CLICK / TYPE / SCROLL. */
   async function executeTabAction(r, action) {
+    if (r.aborted) return { ok: false, aborted: true };
     const tab = await tabGet(r.tabId);
     if (!tab?.id) {
       throw new Error('No browser tab found for action execution.');
@@ -547,18 +550,25 @@
   }
 
   async function lockPage(r) {
+    // A stopped task must never lock a page again (e.g. one that finished loading after Stop)
+    if (r.aborted) return;
     const tab = await tabGet(r.tabId);
-    if (!tab?.id || isRestrictedUrl(tab.url)) return;
+    if (!tab?.id || isRestrictedUrl(tab.url) || r.aborted) return;
 
     const response = await sendToTab(tab.id, { type: 'START_AGENT' }, 3000);
-    if (!response?.ok) {
+    if (!response?.ok && !r.aborted) {
       // Tab opened before the extension loaded: inject the content scripts first
       try {
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: CONTENT_FILES });
       } catch (err) {
         console.warn('[PrivSight Runner] Script injection failed:', err?.message || err);
       }
-      await sendToTab(tab.id, { type: 'START_AGENT' }, 3000);
+      if (!r.aborted) await sendToTab(tab.id, { type: 'START_AGENT' }, 3000);
+    }
+    if (r.aborted) {
+      // Stopped while the lock was on its way: take it back off
+      await unlockTab(tab.id);
+      return;
     }
     applySessionMessage({ type: 'AGENT_WORKING', tabId: tab.id });
   }
@@ -1054,6 +1064,11 @@
     ui.ask = null;
     addMessage('agent', 'Task stopped.', 'stopped');
     await unlockPage(r);
+    // A page load or scan that was already on its way can bring the lock back:
+    // unlock once more shortly after, unless a new task is using that tab.
+    [1500, 4000].forEach((ms) => setTimeout(() => {
+      if (!run || run.tabId !== r.tabId) unlockTab(r.tabId);
+    }, ms));
   }
 
   // ══════════════════════════════════════════════════════════════

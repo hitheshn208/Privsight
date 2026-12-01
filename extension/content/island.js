@@ -688,6 +688,13 @@
     island.classList.add('dragging');
     pos = { x: (drag.cx + dx) / window.innerWidth, y: (drag.cy + dy) / window.innerHeight };
     layout(false);
+    // Save while dragging too: if the agent opens another page mid-drag, the
+    // robot shows up where it is being held instead of jumping back.
+    const now = Date.now();
+    if (now - (drag.savedAt || 0) > 120) {
+      drag.savedAt = now;
+      try { chrome.storage.local.set({ [POS_KEY]: pos }); } catch (_) {}
+    }
   });
 
   function endDrag(e) {
