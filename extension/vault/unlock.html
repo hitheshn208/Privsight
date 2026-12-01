@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PrivSight vault</title>
+  <link rel="stylesheet" href="../profile/profile.css" />
+  <link rel="stylesheet" href="vault.css" />
+</head>
+<body class="vu-body">
+  <main class="pf-card vu-card">
+    <div class="vu-head">
+      <img src="../icons/robot.png" alt="" />
+      <div>
+        <b>PrivSight vault</b>
+        <span>A PrivSight page: websites and other extensions can't read it.</span>
+      </div>
+    </div>
+    <div class="vu-lock" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    </div>
+    <div id="vu-form"></div>
+    <p class="vu-foot">Locks itself after 15 minutes without use, and when Chrome closes.</p>
+  </main>
+  <script src="../shared/vault-crypto.js"></script>
+  <script src="vault-form.js"></script>
+  <script src="unlock.js"></script>
+</body>
+</html>

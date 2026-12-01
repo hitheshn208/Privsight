@@ -5,6 +5,7 @@
   "description": "Privacy-preserving browser agent. Keeps your data safe while AI works on your behalf.",
   "permissions": [
     "activeTab",
+    "alarms",
     "offscreen",
     "scripting",
     "sidePanel",

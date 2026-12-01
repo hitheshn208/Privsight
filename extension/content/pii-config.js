@@ -14,7 +14,7 @@
   Object.defineProperty(globalThis, 'PrivSightConfig', {
     value: Object.freeze({
       storageKeys: Object.freeze({
-        credentials: 'privsightCredentials', // [{ id, origin, username, password, autofill, autoSubmit, createdAt, updatedAt }]
+        credentials: 'privsightCredentials', // [{ id, origin, username, secret: {iv, data} (AES-GCM, see background/vault.js), autofill, autoSubmit, createdAt, updatedAt }]
         guard: 'privsightPiiGuard',          // { enabled } text-box PII warning (pii-guard.js)
       }),
     }),

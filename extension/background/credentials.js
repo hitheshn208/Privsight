@@ -6,19 +6,28 @@
  * (scheme + host + port), taken from the browser-supplied sender — never from
  * anything the page says. Nothing here is logged or sent to any server.
  *
+ * Passwords are encrypted with the user's vault passphrase (background/vault.js);
+ * they are decrypted here, one at a time, only when a page of their own site
+ * needs one and the vault is unlocked.
+ *
  * Messages (from PrivSight content scripts, top frame only):
- *   CRED_LIST            -> { ok, accounts: [{ id, username, autofill, autoSubmit }] }   (no passwords)
- *   CRED_GET { id }      -> { ok, username, password }                                   (same origin only)
+ *   CRED_LIST            -> { ok, accounts: [{ id, username, autofill, autoSubmit }], locked }   (no passwords)
+ *   CRED_GET { id }      -> { ok, username, password } | { ok: false, locked: true }       (same origin only)
+ *   CRED_UNLOCK_REQUEST  -> opens the vault's unlock window (an extension page); the tab
+ *                           gets { type: 'VAULT_UNLOCKED' } once the vault is open
  *   CRED_MASK_VALUES     -> { ok, values: [...] }   this origin's usernames/passwords, to mask them on its pages
  *   CRED_SCAN_TEXT { text } -> { ok, findings: [{ text, kind, site }] }  saved values already present in `text`
  *   CRED_AUTO_SUBMITTED  -> tells the agent runner a saved login was just submitted on this tab
  *
- * Record: { id, origin, username, password, autofill, autoSubmit, createdAt, updatedAt }
+ * Messages from PrivSight's own extension pages only (vault/unlock.html, profile/profile.html):
+ *   VAULT_STATUS / SETUP / UNLOCK / LOCK / CHANGE / RESET / LIST / REVEAL / SAVE / DELETE
+ *
+ * Record: { id, origin, username, secret: { iv, data }, autofill, autoSubmit, createdAt, updatedAt }
  */
 (function (global) {
   'use strict';
 
-  const KEY = 'privsightCredentials';
+  const V = global.PrivSightVault;
 
   // ── One-time migration: the old global autofill profile is removed ──
   // Version 1 kept name / contact / address / government ID / bank details in
@@ -55,9 +64,7 @@
 
   async function loadAll() {
     await migrated;
-    const items = await chrome.storage.local.get(KEY);
-    const list = Array.isArray(items[KEY]) ? items[KEY] : [];
-    return list.filter((c) => c && typeof c === 'object' && normalizeOrigin(c.origin) === c.origin);
+    return V.loadRecords();
   }
 
   async function forOrigin(origin) {
@@ -74,13 +81,14 @@
     try { return new URL(origin).host; } catch (_) { return origin; }
   };
 
-  /** Saved values (all sites) that appear in `text`; returns only substrings of `text` itself. */
-  function scanText(text, list) {
+  /** Saved values (all sites) that appear in `text`; returns only substrings of `text` itself.
+   *  Passwords are checked only while the vault is unlocked (this never keeps it open). */
+  async function scanText(text, list) {
     const findings = [];
     const lower = text.toLowerCase();
     for (const c of list) {
       const site = hostOf(c.origin);
-      const password = String(c.password || '');
+      const password = String((await V.passwordOrNull(c)) || '');
       if (password.length >= 4 && text.includes(password)) {
         findings.push({ text: password, kind: 'password', site });
       }
@@ -130,7 +138,11 @@
 
     const saved = await forOrigin(origin);
     const same = saved.filter((c) => sameUser(c.username, username));
-    if (same.some((c) => c.password === password)) return null;   // already saved as-is
+    for (const c of same) {
+      const known = await V.passwordOrNull(c);
+      // Already saved as-is, or the vault is locked and can't tell: don't ask
+      if (known === null || known === password) return null;
+    }
     const mode = same.length ? 'update' : 'save';
     const p = { id: crypto.randomUUID(), origin, username, password, mode, existingId: same[0]?.id || null,
       doc: String(doc || ''), at: Date.now(), shown: false };
@@ -139,17 +151,75 @@
     return p;
   }
 
+  // Logins the user chose to save while the vault was locked (or not set up
+  // yet): kept in memory only until the unlock window succeeds, then saved.
+  const awaitingVault = [];
+
   async function savePending(p) {
-    const items = await chrome.storage.local.get(KEY);
-    const list = Array.isArray(items[KEY]) ? items[KEY] : [];
-    const now = Date.now();
-    const existing = list.find((c) => c.origin === p.origin && sameUser(c.username, p.username));
-    const next = existing
-      ? list.map((c) => (c === existing ? { ...c, password: p.password, updatedAt: now } : c))
-      : [...list, { id: crypto.randomUUID(), origin: p.origin, username: p.username, password: p.password,
-        autofill: true, autoSubmit: false, createdAt: now, updatedAt: now }];
-    await chrome.storage.local.set({ [KEY]: next });
+    const existing = (await forOrigin(p.origin)).find((c) => sameUser(c.username, p.username));
+    const res = await V.saveLogin({ id: existing?.id, origin: p.origin, username: p.username, password: p.password });
+    if (res.ok) return true;
+    if (res.error === 'locked' || res.error === 'no_vault') {
+      awaitingVault.push({ ...p, at: Date.now() });
+      setTimeout(() => {
+        const i = awaitingVault.findIndex((x) => x.id === p.id);
+        if (i >= 0) awaitingVault.splice(i, 1);
+      }, PENDING_TTL_MS + 1000);
+      openUnlockWindow({ origin: p.origin, reason: 'save' });
+    }
+    return false;
   }
+
+  async function flushAwaiting() {
+    while (awaitingVault.length) {
+      const p = awaitingVault.shift();
+      if (Date.now() - p.at > PENDING_TTL_MS) continue;
+      const existing = (await forOrigin(p.origin)).find((c) => sameUser(c.username, p.username));
+      await V.saveLogin({ id: existing?.id, origin: p.origin, username: p.username, password: p.password });
+    }
+  }
+
+  // ── Unlock window: an extension page, so web pages and other extensions
+  // can't script it or read the passphrase while it is typed ──
+  const unlockWaiters = new Set();   // tab ids to tell when the vault opens
+  let unlockWindowId = null;
+
+  async function openUnlockWindow({ tabId, origin, reason } = {}) {
+    if (typeof tabId === 'number') unlockWaiters.add(tabId);
+    if (unlockWindowId !== null) {
+      try {
+        await chrome.windows.update(unlockWindowId, { focused: true, drawAttention: true });
+        return;
+      } catch (_) {
+        unlockWindowId = null;
+      }
+    }
+    const params = new URLSearchParams();
+    if (origin) params.set('site', hostOf(origin));
+    if (reason) params.set('reason', reason);
+    try {
+      const win = await chrome.windows.create({
+        url: chrome.runtime.getURL(`vault/unlock.html?${params}`),
+        type: 'popup', width: 440, height: 620, focused: true,
+      });
+      unlockWindowId = win?.id ?? null;
+    } catch (err) {
+      console.warn('[PrivSight] Could not open the vault window:', err?.message || err);
+    }
+  }
+
+  chrome.windows?.onRemoved?.addListener((id) => {
+    if (id === unlockWindowId) unlockWindowId = null;
+  });
+
+  V.onChange((event) => {
+    if (event.type !== 'unlocked') return;
+    flushAwaiting().catch(() => {});
+    for (const tabId of unlockWaiters) {
+      chrome.tabs.sendMessage(tabId, { type: 'VAULT_UNLOCKED' }).catch(() => {});
+    }
+    unlockWaiters.clear();
+  });
 
   const hostLabel = (origin) => {
     try { return new URL(origin).hostname; } catch (_) { return origin; }
@@ -174,23 +244,34 @@
             autofill: c.autofill !== false,
             autoSubmit: Boolean(c.autoSubmit),
           }));
-          return { ok: true, accounts };
+          return { ok: true, accounts, locked: accounts.length ? await V.isLocked() : false };
         }
         case 'CRED_GET': {
           const c = (await forOrigin(origin)).find((x) => x.id === message.id);
-          return c ? { ok: true, username: c.username || '', password: c.password || '' } : { ok: false };
+          if (!c) return { ok: false };
+          try {
+            return { ok: true, username: c.username || '', password: await V.passwordOf(c) };
+          } catch (err) {
+            return { ok: false, locked: Boolean(err.locked) };
+          }
         }
+        case 'CRED_UNLOCK_REQUEST':
+          await openUnlockWindow({ tabId: sender.tab.id, origin, reason: 'fill' });
+          return { ok: true };
         case 'CRED_MASK_VALUES': {
+          // Usernames always; passwords only while the vault is open (password
+          // fields are masked by type anyway). Never keeps the vault open.
           const values = [];
-          (await forOrigin(origin)).forEach((c) => {
+          for (const c of await forOrigin(origin)) {
             if (c.username) values.push(c.username);
-            if (c.password) values.push(c.password);
-          });
+            const password = await V.passwordOrNull(c);
+            if (password) values.push(password);
+          }
           return { ok: true, values };
         }
         case 'CRED_SCAN_TEXT': {
           const text = String(message.text || '').slice(0, 20000);
-          return { ok: true, findings: text ? scanText(text, await loadAll()) : [] };
+          return { ok: true, findings: text ? await scanText(text, await loadAll()) : [] };
         }
         case 'CRED_AUTO_SUBMITTED':
           global.PrivSightRunner?.noteAutoSubmit?.(sender.tab.id, sender.url);
@@ -222,8 +303,8 @@
           if (!p || p.id !== message.id) return { ok: false };
           pending.delete(sender.tab.id);
           if (message.decision === 'save') {
-            await savePending(p);
-            return { ok: true, saved: true };
+            const saved = await savePending(p);
+            return { ok: true, saved, needsUnlock: !saved };
           }
           if (message.decision === 'not_now') declined.add(`${p.origin}\n${p.username.toLowerCase()}`);
           return { ok: true, saved: false };   // 'not_now' | 'failed' | 'expired': discarded
@@ -234,6 +315,44 @@
     })()
       .then(sendResponse)
       .catch(() => sendResponse({ ok: false }));
+    return true;
+  });
+
+  // ── Vault management: PrivSight's own extension pages only ──
+  function fromExtensionPage(sender) {
+    return Boolean(sender && sender.id === chrome.runtime.id && typeof sender.url === 'string'
+      && sender.url.startsWith(chrome.runtime.getURL('')));
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    const type = message && message.type;
+    if (typeof type !== 'string' || !type.startsWith('VAULT_')) return false;
+    if (!fromExtensionPage(sender)) {
+      sendResponse({ ok: false, error: 'forbidden' });
+      return false;
+    }
+    const str = (v) => (typeof v === 'string' ? v : '');
+    (async () => {
+      await migrated;
+      switch (type) {
+        case 'VAULT_STATUS': return { ok: true, ...(await V.status()) };
+        case 'VAULT_SETUP': return V.setup(str(message.passphrase));
+        case 'VAULT_UNLOCK': return V.unlock(str(message.passphrase));
+        case 'VAULT_LOCK': await V.lock(); return { ok: true };
+        case 'VAULT_CHANGE': return V.change(str(message.oldPassphrase), str(message.newPassphrase));
+        case 'VAULT_RESET': return V.reset();
+        case 'VAULT_LIST': return { ok: true, logins: await V.list() };
+        case 'VAULT_REVEAL': return V.reveal(str(message.id));
+        case 'VAULT_SAVE': return V.saveLogin(message.login && typeof message.login === 'object' ? message.login : {});
+        case 'VAULT_DELETE': return V.removeLogin(str(message.id));
+        default: return { ok: false };
+      }
+    })()
+      .then(sendResponse)
+      .catch((err) => {
+        console.warn('[PrivSight] Vault error:', err?.message || err);
+        sendResponse({ ok: false, error: 'failed' });
+      });
     return true;
   });
 })(self);

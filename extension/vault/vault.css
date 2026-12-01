@@ -1,0 +1,52 @@
+/* Vault forms (vault-form.js), on top of profile/profile.css */
+.vf-form { display: grid; gap: 12px; }
+.vf-form h2 { font-size: 18px; margin: 0; }
+.vf-why { font-size: 13px; }
+.vf-note, .vf-warn {
+  font-size: 12.5px; padding: 9px 12px; border-radius: 11px; color: var(--text);
+}
+.vf-note { background: rgba(129, 140, 248, .12); border: 1px solid rgba(129, 140, 248, .35); }
+.vf-warn { background: rgba(251, 113, 133, .1); border: 1px solid rgba(251, 113, 133, .35); }
+.vf-wide { width: 100%; padding: 11px 16px; font-size: 14px; }
+.vf-form .pf-error { margin: 0; min-height: 0; }
+.vf-form .pf-error:empty { display: none; }
+.vf-link {
+  justify-self: center; border: 0; background: none; padding: 2px 4px; font: inherit; font-size: 12.5px;
+  color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.vf-link:hover { color: var(--danger); }
+.vf-strength { font-size: 12px; margin-top: -6px; min-height: 0; }
+.vf-strength:empty { display: none; }
+.vf-strength.is-weak { color: var(--danger); }
+.vf-strength.is-fair { color: #f59e0b; }
+.vf-strength.is-good, .vf-strength.is-strong { color: var(--teal); }
+.vf-form--inline { margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--card-2); border: 1px solid var(--border); }
+
+/* Unlock window */
+.vu-body { min-height: 100vh; display: grid; place-items: center; padding: 20px 16px; }
+.vu-card { width: 100%; max-width: 380px; }
+.vu-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.vu-head img { width: 40px; height: 40px; border-radius: 50%; }
+.vu-head b { display: block; font-size: 15px; }
+.vu-head span { font-size: 12px; color: var(--text-2); }
+.vu-lock {
+  width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; margin: 0 0 12px;
+  background: var(--grad); color: #fff;
+}
+.vu-done { text-align: center; display: grid; gap: 8px; justify-items: center; padding: 12px 0; }
+.vu-done .vu-lock { margin: 0 auto 4px; }
+.vu-foot { margin-top: 16px; font-size: 11.5px; color: var(--text-2); text-align: center; }
+
+/* Vault card on the saved-logins page */
+.pf-vault-state { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pf-vault-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 650;
+}
+.pf-vault-badge.is-open { background: rgba(45, 212, 191, .14); color: var(--teal); border: 1px solid rgba(45, 212, 191, .4); }
+.pf-vault-badge.is-locked { background: rgba(129, 140, 248, .14); color: var(--accent); border: 1px solid rgba(129, 140, 248, .4); }
+.pf-vault-badge.is-none { background: rgba(251, 113, 133, .12); color: var(--danger); border: 1px solid rgba(251, 113, 133, .4); }
+.pf-vault-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.pf-vault-body:not(:empty) { margin-top: 14px; }
+.pf-vault-body .vf-form { max-width: 420px; }
+.is-locked-list .pf-item { opacity: .75; }
+button:disabled { opacity: .5; cursor: not-allowed; filter: none !important; transform: none !important; }

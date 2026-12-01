@@ -29,6 +29,8 @@
   const PAGE_LOGIN_HINT = /\b(?:log ?in|sign ?in|login|signin|account)\b/i;
 
   let accounts = null;            // [{ id, username, autofill, autoSubmit }] for this origin (no passwords)
+  let vaultLocked = false;        // passwords are encrypted and the vault is locked
+  let pendingFill = null;         // account to fill once the vault is unlocked
   let loading = null;
   let current = null;             // the login form found on the page
   let lastAccountId = null;       // account used on this page (two-step logins)
@@ -191,6 +193,13 @@
     try {
       const account = accounts?.find((a) => a.id === accountId);
       const cred = await send({ type: 'CRED_GET', id: accountId });
+      if (account && cred?.locked) {
+        // Encrypted and locked: offer the unlock window, fill afterwards
+        vaultLocked = true;
+        pendingFill = accountId;
+        openPicker(login);
+        return false;
+      }
       if (!account || !cred?.ok) return false;
       lastAccountId = accountId;
       closePicker();
@@ -236,6 +245,7 @@
     if (accounts) return accounts;
     loading = loading || send({ type: 'CRED_LIST' }).then((resp) => {
       accounts = resp?.ok ? resp.accounts : [];
+      vaultLocked = Boolean(resp?.ok && resp.locked);
       loading = null;
       return accounts;
     });
@@ -268,6 +278,12 @@
     if (login.password && login.password.value) return;
     if (login.kind === 'username' && login.username.value) return;
     if (!accounts.some((a) => a.autofill)) return;
+    // Locked vault: offer "Unlock to fill" on the field (the unlock itself
+    // happens in PrivSight's own window, never on this page)
+    if (vaultLocked) {
+      openPicker(login);
+      return;
+    }
 
     let candidates = accounts;
     if (login.kind === 'full' && login.username.value.trim()) {
@@ -338,6 +354,12 @@
       .p-foot { display: block; width: 100%; padding: 9px 14px 11px; border: 0; border-top: 1px solid rgba(255,255,255,.08);
         background: transparent; color: #a5b4fc; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
       .p-foot:hover { color: #fff; }
+      .p-lock { margin: 0 10px 6px; padding: 9px 10px; border-radius: 12px; display: grid; gap: 7px;
+        background: rgba(129,140,248,.12); border: 1px solid rgba(129,140,248,.3); font-size: 12px; color: #c7d2fe; }
+      .p-unlock { justify-self: start; padding: 6px 12px; border-radius: 9px; border: 0; cursor: pointer; font-size: 12px; font-weight: 650;
+        color: #fff; background: linear-gradient(135deg, #818cf8, #a78bfa 50%, #2dd4bf); }
+      .p-unlock:hover { filter: brightness(1.1); }
+      .p-unlock:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
       .sweep { position: fixed; pointer-events: none; overflow: hidden; }
       .sweep::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
         background: linear-gradient(90deg, transparent, rgba(129,140,248,.28), rgba(45,212,191,.3), transparent);
@@ -404,6 +426,22 @@
     b.textContent = host;
     head.append(b);
     picker.append(head);
+    if (vaultLocked) {
+      const lock = document.createElement('div');
+      lock.className = 'p-lock';
+      const text = document.createElement('span');
+      text.textContent = pendingFill ? 'Waiting for your passphrase in the PrivSight window…' : '🔒 Your password vault is locked.';
+      const unlock = document.createElement('button');
+      unlock.type = 'button';
+      unlock.className = 'p-unlock';
+      unlock.textContent = pendingFill ? 'Open the unlock window' : 'Unlock to fill';
+      unlock.addEventListener('click', () => {
+        if (!pendingFill) pendingFill = accounts.length === 1 ? accounts[0].id : null;
+        requestUnlock();
+      });
+      lock.append(text, unlock);
+      picker.append(lock);
+    }
     for (const a of accounts) {
       const row = document.createElement('button');
       row.type = 'button';
@@ -420,7 +458,10 @@
       meta.textContent = a.autoSubmit ? 'Fills and signs in' : 'Fills the form';
       who.append(name, meta);
       row.append(avatar, who);
-      row.addEventListener('click', () => { fillWith(a.id, current || login, { allowSubmit: true }); });
+      row.addEventListener('click', () => {
+        if (vaultLocked) { pendingFill = a.id; requestUnlock(); return; }
+        fillWith(a.id, current || login, { allowSubmit: true });
+      });
       picker.append(row);
     }
     const manage = document.createElement('button');
@@ -438,6 +479,32 @@
     pickerOpen = false;
     picker.style.display = 'none';
   }
+
+  /** Opens the vault's unlock window (a PrivSight extension page). */
+  function requestUnlock() {
+    send({ type: 'CRED_UNLOCK_REQUEST' });
+    if (pickerOpen) openPicker(current || findLogin());   // "waiting for your passphrase"
+  }
+
+  // The background worker says the vault was just unlocked: fill now
+  const onRuntimeMessage = (message, sender) => {
+    if (!message || message.type !== 'VAULT_UNLOCKED' || sender?.id !== chrome.runtime.id || sender.tab) return;
+    vaultLocked = false;
+    accounts = null;
+    const id = pendingFill;
+    pendingFill = null;
+    closePicker();
+    const login = current || findLogin();
+    if (!login) return;
+    if (id) {
+      loadAccounts().then(() => fillWith(id, login, { allowSubmit: true })).catch(() => {});
+    } else {
+      handled.delete(login.password || login.username);
+      scheduleScan(100);
+    }
+  };
+  chrome.runtime.onMessage.addListener(onRuntimeMessage);
+  cleanups.push(() => chrome.runtime.onMessage.removeListener(onRuntimeMessage));
 
   keyBtn.addEventListener('mousedown', (e) => e.preventDefault());
   keyBtn.addEventListener('click', () => {
@@ -514,7 +581,7 @@
 
   // Saved logins edited on the manage page apply without a reload
   const onStorage = (changes, area) => {
-    if (area === 'local' && changes.privsightCredentials) {
+    if (area === 'local' && (changes.privsightCredentials || changes.privsightVault)) {
       accounts = null;
       scheduleScan(100);
     }

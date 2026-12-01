@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PrivSight — Saved logins</title>
   <link rel="stylesheet" href="profile.css" />
+  <link rel="stylesheet" href="../vault/vault.css" />
 </head>
 <body>
   <header class="pf-header">
     <img src="../icons/robot.png" alt="" class="pf-logo" />
     <div>
       <h1>Saved logins</h1>
-      <p class="pf-sub">PrivSight fills these on their own website only. They stay in this browser and are never sent to the PrivSight agent or any server.</p>
+      <p class="pf-sub">PrivSight fills these on their own website only. Passwords are encrypted with your vault passphrase, stay in this browser, and are never sent to the PrivSight agent or any server.</p>
     </div>
   </header>
 
@@ -20,6 +21,22 @@
       <p>Your old autofill profile (name, contact, address, ID and bank details) has been removed from this browser. PrivSight now only fills logins you save for a specific website.</p>
       <button type="button" class="pf-btn pf-btn--ghost pf-btn--sm" id="pf-notice-close">Got it</button>
     </div>
+
+    <section class="pf-card" id="pf-vault" aria-live="polite">
+      <div class="pf-vault-state">
+        <div>
+          <h2>Password vault</h2>
+          <p id="pf-vault-text">Checking…</p>
+        </div>
+        <span class="pf-vault-badge" id="pf-vault-badge"></span>
+        <div class="pf-vault-actions">
+          <button type="button" class="pf-btn pf-btn--ghost pf-btn--sm" id="pf-vault-lock" hidden>Lock now</button>
+          <button type="button" class="pf-btn pf-btn--ghost pf-btn--sm" id="pf-vault-change" hidden>Change passphrase</button>
+          <button type="button" class="pf-btn pf-btn--danger pf-btn--sm" id="pf-vault-reset" hidden>Reset vault</button>
+        </div>
+      </div>
+      <div class="pf-vault-body" id="pf-vault-body"></div>
+    </section>
 
     <section class="pf-card pf-row">
       <div>
@@ -90,6 +107,8 @@
   </main>
 
   <script src="../content/pii-config.js"></script>
+  <script src="../shared/vault-crypto.js"></script>
+  <script src="../vault/vault-form.js"></script>
   <script src="profile.js"></script>
 </body>
 </html>
