@@ -16,8 +16,8 @@
   });
 
   const ERRORS = {
-    not_configured: 'Not set up yet: add your OAuth client ID to manifest.json (see the README).',
-    chrome_signed_out: 'Sign in to Chrome with your Google account first, then connect.',
+    not_configured: 'Google rejected the setup: check the Web application client ID in manifest.json and its redirect URI (see GOOGLE_SETUP.md).',
+    needs_interaction: 'Your Google sign-in has expired. Connect again.',
     cancelled: 'Sign-in was cancelled or blocked. While PrivSight is in testing, only accounts added as test users can sign in.',
     missing_scopes: 'Both permissions are needed (see busy times, add events). Connect again and keep both ticked.',
   };

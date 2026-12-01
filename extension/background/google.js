@@ -1,10 +1,16 @@
 /**
  * PrivSight — Google sign-in + Calendar (background/google.js)
  *
- * Sign-in uses chrome.identity (the Google account of this Chrome profile).
- * The OAuth token lives only in Chrome's identity cache and is used only here,
- * in the background worker: it is never stored by PrivSight, never sent to a
- * page, the island, the PrivSight backend or the AI.
+ * Sign-in uses chrome.identity.launchWebAuthFlow with a "Web application"
+ * OAuth client (manifest "oauth2.client_id") and the extension's own redirect
+ * URL, https://<extension-id>.chromiumapp.org/ (chrome.identity.getRedirectURL()).
+ * It works with any Google account, not only the one signed into Chrome.
+ *
+ * The access token is kept in chrome.storage.session only: RAM, gone when
+ * Chrome closes, not readable by web pages or content scripts. It is used only
+ * here, in the background worker, and is never sent to a page, the island, the
+ * PrivSight backend or the AI. When it expires (about 1 hour) a new one is
+ * fetched silently (prompt=none) while the user still has a Google session.
  *
  * Scopes (manifest "oauth2"): calendar.freebusy (busy times only, never event
  * details) and calendar.events.owned (create events, after the user clicks Add).
@@ -20,7 +26,9 @@
 (function (global) {
   'use strict';
 
-  const FLAG_KEY = 'privsightGoogle';     // { connected, at } -- no token
+  const FLAG_KEY = 'privsightGoogle';         // storage.local: { connected, at } -- no token
+  const TOKEN_KEY = 'privsightGoogleToken';   // storage.session (RAM only): { token, expiresAt, scopes }
+  const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
   const API = 'https://www.googleapis.com/calendar/v3';
   const REVOKE = 'https://oauth2.googleapis.com/revoke';
   const MAX_DAYS = 31;
@@ -33,26 +41,24 @@
     return /\.apps\.googleusercontent\.com$/.test(id) && !/PASTE_YOUR_CLIENT_ID/.test(id);
   };
 
-  // ── Tokens (Chrome's identity cache) ────────────────────────
+  // ── Tokens (session storage, RAM only) ──────────────────────
+  /** OAuth error / chrome.identity message -> short code for the UI. */
   function errorCode(message) {
     const m = String(message || '').toLowerCase();
-    if (/client id|bad client|invalid_client|oauth2 client/.test(m)) return 'not_configured';
-    if (/not signed in|sign in to chrome|user is not signed in/.test(m)) return 'chrome_signed_out';
-    if (/did not approve|denied|cancel|closed|access_denied|not granted|interaction required/.test(m)) return 'cancelled';
+    if (/redirect_uri|invalid_client|unauthorized_client|client id|could not be loaded/.test(m)) return 'not_configured';
+    if (/interaction required|interaction_required|login_required|consent_required/.test(m)) return 'needs_interaction';
+    if (/did not approve|access_denied|denied|cancel|closed|not granted/.test(m)) return 'cancelled';
     return 'failed';
   }
 
-  function getAuthToken(interactive) {
+  function launch(url, interactive) {
     return new Promise((resolve) => {
-      if (!chrome.identity?.getAuthToken) { resolve({ error: 'unsupported' }); return; }
+      if (!chrome.identity?.launchWebAuthFlow) { resolve({ error: 'unsupported' }); return; }
       try {
-        chrome.identity.getAuthToken({ interactive: Boolean(interactive), scopes: scopes() }, (result, granted) => {
+        chrome.identity.launchWebAuthFlow({ url, interactive: Boolean(interactive) }, (responseUrl) => {
           const err = chrome.runtime.lastError;
-          if (err) { resolve({ error: errorCode(err.message), detail: err.message }); return; }
-          // Chrome returns { token, grantedScopes } (older versions: token, scopes)
-          const token = typeof result === 'string' ? result : result?.token;
-          const grantedScopes = (result && typeof result === 'object' && result.grantedScopes) || granted || null;
-          resolve(token ? { token, grantedScopes } : { error: 'failed' });
+          if (err || !responseUrl) { resolve({ error: errorCode(err?.message), detail: err?.message }); return; }
+          resolve({ url: responseUrl });
         });
       } catch (e) {
         resolve({ error: 'failed', detail: e?.message });
@@ -60,10 +66,69 @@
     });
   }
 
-  function dropToken(token) {
-    return new Promise((resolve) => {
-      try { chrome.identity.removeCachedAuthToken({ token }, () => { void chrome.runtime.lastError; resolve(); }); } catch (_) { resolve(); }
+  /** Runs Google's sign-in (interactive) or a silent renewal (prompt=none). */
+  async function requestToken(interactive) {
+    const redirect = chrome.identity.getRedirectURL();
+    const state = crypto.randomUUID();
+    const params = new URLSearchParams({
+      client_id: oauth().client_id,
+      response_type: 'token',
+      redirect_uri: redirect,
+      scope: scopes().join(' '),
+      state,
+      include_granted_scopes: 'true',
+      prompt: interactive ? 'consent' : 'none',
     });
+    const res = await launch(`${AUTH}?${params}`, interactive);
+    if (res.error) return res;
+    let p;
+    try {
+      const back = new URL(res.url);
+      if (!back.href.startsWith(redirect)) return { error: 'failed' };
+      p = new URLSearchParams(back.hash.slice(1) || back.search.slice(1));
+    } catch (_) {
+      return { error: 'failed' };
+    }
+    if (p.get('state') !== state) return { error: 'failed' };   // not the answer to this request
+    if (p.get('error')) return { error: errorCode(p.get('error')) };
+    const token = p.get('access_token');
+    if (!token) return { error: 'failed' };
+    const grantedScopes = String(p.get('scope') || '').split(/\s+/).filter(Boolean);
+    const expiresAt = Date.now() + (Number(p.get('expires_in')) || 3600) * 1000;
+    await chrome.storage.session.set({ [TOKEN_KEY]: { token, expiresAt, scopes: grantedScopes } });
+    return { token, grantedScopes };
+  }
+
+  async function cachedToken() {
+    try {
+      const items = await chrome.storage.session.get(TOKEN_KEY);
+      const t = items[TOKEN_KEY];
+      return t && t.token && Number(t.expiresAt) - 60 * 1000 > Date.now() ? t : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function isFlagged() {
+    const items = await chrome.storage.local.get(FLAG_KEY);
+    return Boolean(items[FLAG_KEY]?.connected);
+  }
+
+  /** A usable token: cached, or renewed silently; `interactive` opens Google's sign-in. */
+  async function getAuthToken(interactive) {
+    if (!interactive) {
+      const cached = await cachedToken();
+      if (cached) return { token: cached.token, grantedScopes: cached.scopes };
+      if (!(await isFlagged())) return { error: 'not_connected' };
+    }
+    return requestToken(interactive);
+  }
+
+  async function dropToken(token) {
+    try {
+      const items = await chrome.storage.session.get(TOKEN_KEY);
+      if (!token || items[TOKEN_KEY]?.token === token) await chrome.storage.session.remove(TOKEN_KEY);
+    } catch (_) {}
   }
 
   async function setFlag(connected) {
@@ -74,40 +139,37 @@
   // ── Public API ──────────────────────────────────────────────
   async function status() {
     if (!configured()) return { configured: false, connected: false };
-    const items = await chrome.storage.local.get(FLAG_KEY);
-    if (!items[FLAG_KEY]?.connected) return { configured: true, connected: false };
+    if (!(await isFlagged())) return { configured: true, connected: false };
     const t = await getAuthToken(false);
     return { configured: true, connected: Boolean(t.token) };
   }
 
   async function connect() {
     if (!configured()) return { ok: false, error: 'not_configured' };
-    const t = await getAuthToken(true);
+    const t = await requestToken(true);
     if (!t.token) return { ok: false, error: t.error || 'failed' };
-    if (Array.isArray(t.grantedScopes)) {
-      // Google lets people untick permissions on the consent screen
-      const missing = scopes().filter((s) => !t.grantedScopes.includes(s));
-      if (missing.length) {
-        await dropToken(t.token);
-        return { ok: false, error: 'missing_scopes', missing };
-      }
+    // Google lets people untick permissions on the consent screen
+    const missing = scopes().filter((s) => !t.grantedScopes.includes(s));
+    if (missing.length) {
+      await dropToken(t.token);
+      return { ok: false, error: 'missing_scopes', missing };
     }
     await setFlag(true);
     return { ok: true };
   }
 
   async function disconnect() {
-    const t = await getAuthToken(false);
-    if (t.token) {
+    const cached = await cachedToken();
+    if (cached) {
       try {
         await fetch(REVOKE, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: `token=${encodeURIComponent(t.token)}`,
+          body: `token=${encodeURIComponent(cached.token)}`,
         });
       } catch (_) { /* offline: the local token is still dropped */ }
-      await dropToken(t.token);
     }
+    await dropToken(null);
     try { await new Promise((r) => chrome.identity.clearAllCachedAuthTokens(() => { void chrome.runtime.lastError; r(); })); } catch (_) {}
     await setFlag(false);
     return { ok: true };

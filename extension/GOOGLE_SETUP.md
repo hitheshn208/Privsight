@@ -1,6 +1,6 @@
 # Google Calendar setup (one time)
 
-PrivSight signs in with the Google account of the Chrome profile (`chrome.identity`) and calls Google Calendar from the extension. The sign-in token stays in Chrome and is never sent to the backend or the AI.
+PrivSight signs in with Google through `chrome.identity.launchWebAuthFlow` (any Google account) and calls Google Calendar from the extension. The sign-in token is kept in memory only (session storage, gone when Chrome closes) and is never sent to the backend or the AI.
 
 What the agent can do:
 - See only **when** you are busy. It uses Google's free/busy API, so it never gets event names, people or places.
@@ -27,9 +27,14 @@ nfcnoabcibhilppheblgpbjepecfbboa
      - `https://www.googleapis.com/auth/calendar.freebusy`
      - `https://www.googleapis.com/auth/calendar.events.owned`
 3. **Clients → Create client**:
-   - Application type: **Chrome Extension**
-   - Item ID: `nfcnoabcibhilppheblgpbjepecfbboa`
-4. Copy the client ID (`….apps.googleusercontent.com`) into `extension/manifest.json`:
+   - Application type: **Web application** (not "Chrome Extension": Google no longer supports that sign-in flow for unpublished extensions; it fails with "Custom URI scheme is not supported on Chrome apps").
+   - Name: `PrivSight web`
+   - **Authorized redirect URIs**: add exactly
+     ```
+     https://nfcnoabcibhilppheblgpbjepecfbboa.chromiumapp.org/
+     ```
+     (with the trailing slash). Leave "Authorized JavaScript origins" empty.
+4. Copy the client ID (`….apps.googleusercontent.com`) into `extension/manifest.json`. You don't need the client secret.
 
 ```json
 "oauth2": {
@@ -50,7 +55,7 @@ nfcnoabcibhilppheblgpbjepecfbboa
 - **Only listed test users can sign in.** Anyone else sees "Access blocked: app is being tested".
 - **An "unverified app" warning is expected.** Click **Continue**.
 - **Consent lapses after 7 days.** Connect again the day before a demo.
-- **`getAuthToken` uses the Chrome profile's Google account.** Sign Chrome into a test-user account.
+- **Any test-user Google account works**; it doesn't have to be the one signed into Chrome. The sign-in lasts about an hour and is renewed silently while you stay signed in to Google.
 - **Disconnect** on the settings page revokes PrivSight's access.
 
 ## Try it

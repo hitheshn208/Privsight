@@ -23,7 +23,7 @@
   ],
   "options_page": "profile/profile.html",
   "oauth2": {
-    "client_id": "567385366898-0uuf1iobaaqc2mn8kmqnd03e7lkqmpuf.apps.googleusercontent.com",
+    "client_id": "567385366898-h0ecnu735su4j0djgakdld6fff8qmmi8.apps.googleusercontent.com",
     "scopes": [
       "https://www.googleapis.com/auth/calendar.freebusy",
       "https://www.googleapis.com/auth/calendar.events.owned"

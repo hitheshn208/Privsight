@@ -980,8 +980,8 @@
 
   function googleErrorText(res) {
     switch (res && res.error) {
-      case 'not_configured': return 'Google Calendar is not set up in this copy of PrivSight yet (no OAuth client ID).';
-      case 'chrome_signed_out': return 'Sign in to Chrome with your Google account first, then try again.';
+      case 'not_configured': return 'Google Calendar is not set up correctly yet (check the OAuth client ID and its redirect URI, see GOOGLE_SETUP.md).';
+      case 'needs_interaction': return 'Please connect Google Calendar again (your Google sign-in has expired).';
       case 'cancelled': return 'Google sign-in was cancelled or blocked. While PrivSight is in testing, only accounts added as test users can sign in.';
       case 'missing_scopes': return 'PrivSight needs both calendar permissions (see busy times, add events). Please connect again and keep both ticked.';
       default: return 'Could not connect Google Calendar. Please try again.';

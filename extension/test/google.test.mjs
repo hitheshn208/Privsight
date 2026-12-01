@@ -17,12 +17,18 @@ const EXT = 'ext-id';
 const SCOPES = ['https://www.googleapis.com/auth/calendar.freebusy', 'https://www.googleapis.com/auth/calendar.events.owned'];
 const TOKEN = 'ya29.SECRET-TOKEN';
 
-function load({ clientId = 'abc123.apps.googleusercontent.com', granted = SCOPES, tokens = [TOKEN, 'ya29.SECOND'], responses = [] } = {}) {
+function load({ clientId = 'abc123.apps.googleusercontent.com', granted = SCOPES, tokens = [TOKEN, 'ya29.SECOND'], responses = [], forgeState = false } = {}) {
   const local = {};
+  const session = {};
   const listeners = [];
-  const calls = { fetch: [], removed: [], cleared: 0, interactive: [] };
-  let tokenQueue = [...tokens];
-  let current = null;
+  const calls = { fetch: [], cleared: 0, interactive: [], authUrls: [] };
+  const tokenQueue = [...tokens];
+  const REDIRECT = `https://${EXT}.chromiumapp.org/`;
+  const area = (data) => ({
+    async get(k) { return k in data ? { [k]: structuredClone(data[k]) } : {}; },
+    async set(items) { Object.assign(data, structuredClone(items)); },
+    async remove(k) { delete data[k]; },
+  });
   const chrome = {
     runtime: {
       id: EXT,
@@ -31,22 +37,19 @@ function load({ clientId = 'abc123.apps.googleusercontent.com', granted = SCOPES
       getManifest: () => ({ oauth2: { client_id: clientId, scopes: SCOPES } }),
       onMessage: { addListener: (fn) => listeners.push(fn) },
     },
-    storage: {
-      local: {
-        async get(k) { return k in local ? { [k]: structuredClone(local[k]) } : {}; },
-        async set(items) { Object.assign(local, structuredClone(items)); },
-        async remove(k) { delete local[k]; },
-      },
-    },
+    storage: { local: area(local), session: area(session) },
     identity: {
-      getAuthToken(opts, cb) {
-        calls.interactive.push(opts.interactive);
-        if (!current) current = tokenQueue.shift() || null;
-        if (!current) { chrome.runtime.lastError = { message: 'OAuth2 not granted or revoked.' }; cb(undefined); chrome.runtime.lastError = null; return; }
-        cb({ token: current, grantedScopes: granted });
+      getRedirectURL: () => REDIRECT,
+      launchWebAuthFlow({ url, interactive }, cb) {
+        const u = new URL(url);
+        calls.interactive.push(interactive);
+        calls.authUrls.push(u);
+        const next = tokenQueue.shift();
+        if (!next) { chrome.runtime.lastError = { message: 'User interaction required.' }; cb(undefined); chrome.runtime.lastError = null; return; }
+        const state = forgeState ? 'someone-else' : u.searchParams.get('state');
+        cb(`${REDIRECT}#access_token=${next}&token_type=Bearer&expires_in=3599&scope=${encodeURIComponent(granted.join(' '))}&state=${state}`);
       },
-      removeCachedAuthToken({ token }, cb) { calls.removed.push(token); if (current === token) current = null; cb(); },
-      clearAllCachedAuthTokens(cb) { calls.cleared += 1; current = null; tokenQueue = []; cb(); },
+      clearAllCachedAuthTokens(cb) { calls.cleared += 1; cb(); },
     },
   };
   const queue = [...responses];
@@ -55,7 +58,7 @@ function load({ clientId = 'abc123.apps.googleusercontent.com', granted = SCOPES
     const r = queue.shift() || { status: 200, body: {} };
     return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.body };
   };
-  const sandbox = { chrome, fetch, console, URL, Intl, Date, JSON, Promise, Math, structuredClone, encodeURIComponent, setTimeout };
+  const sandbox = { chrome, fetch, console, URL, URLSearchParams, Intl, Date, JSON, Promise, Math, structuredClone, encodeURIComponent, setTimeout, crypto: globalThis.crypto };
   sandbox.self = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(readFileSync(path.join(ROOT, 'background/google.js'), 'utf8'), sandbox);
@@ -66,7 +69,7 @@ function load({ clientId = 'abc123.apps.googleusercontent.com', granted = SCOPES
     if (!async) setTimeout(() => resolve(undefined), 0);
   });
   return {
-    G: sandbox.PrivSightGoogle, local, calls,
+    G: sandbox.PrivSightGoogle, local, session, calls,
     fromPage: (msg) => message(msg, { id: EXT, url: `chrome-extension://${EXT}/profile/profile.html` }),
     fromSite: (msg) => message(msg, { id: EXT, url: 'https://evil.example/', tab: { id: 3 }, frameId: 0 }),
   };
@@ -79,13 +82,29 @@ test('not configured until a real client id is in the manifest', async () => {
   assert.equal(g.calls.interactive.length, 0, 'no sign-in attempted');
 });
 
-test('connect: interactive sign-in, stores a flag but never the token', async () => {
+test('connect: Google sign-in via the extension redirect URL; token only in session (RAM) storage', async () => {
   const g = load();
   assert.equal((await g.G.status()).connected, false);
+  assert.equal(g.calls.interactive.length, 0, 'status never opens a sign-in window when not connected');
   assert.equal((await g.G.connect()).ok, true);
   assert.deepEqual(g.calls.interactive, [true]);
+  const auth = g.calls.authUrls[0];
+  assert.equal(auth.origin + auth.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+  assert.equal(auth.searchParams.get('redirect_uri'), `https://${EXT}.chromiumapp.org/`);
+  assert.equal(auth.searchParams.get('response_type'), 'token');
+  assert.equal(auth.searchParams.get('scope'), SCOPES.join(' '));
+  assert.ok(auth.searchParams.get('state'));
   assert.equal((await g.G.status()).connected, true);
-  assert.ok(!JSON.stringify(g.local).includes('ya29'), 'token not in storage');
+  assert.ok(!JSON.stringify(g.local).includes('ya29'), 'token never in persistent storage');
+  assert.equal(g.session.privsightGoogleToken.token, TOKEN);
+});
+
+test('connect: a reply that is not the answer to our request is rejected', async () => {
+  const g = load({ forgeState: true });
+  const res = await g.G.connect();
+  assert.equal(res.ok, false);
+  assert.equal(g.session.privsightGoogleToken, undefined);
+  assert.equal(g.local.privsightGoogle, undefined);
 });
 
 test('connect: an unticked permission is reported and the token dropped', async () => {
@@ -93,8 +112,19 @@ test('connect: an unticked permission is reported and the token dropped', async 
   const res = await g.G.connect();
   assert.equal(res.error, 'missing_scopes');
   assert.deepEqual([...res.missing], [SCOPES[1]]);
-  assert.deepEqual(g.calls.removed, [TOKEN]);
+  assert.equal(g.session.privsightGoogleToken, undefined);
   assert.equal(g.local.privsightGoogle, undefined);
+});
+
+test('expired token is renewed silently (prompt=none), no window', async () => {
+  const g = load({ responses: [{ status: 200, body: { calendars: { primary: { busy: [] } } } }] });
+  await g.G.connect();
+  g.session.privsightGoogleToken.expiresAt = Date.now() - 1000;
+  const res = await g.G.freeBusy('2026-12-05', '2026-12-05', 'Asia/Kolkata');
+  assert.equal(res.ok, true);
+  assert.deepEqual(g.calls.interactive, [true, false]);
+  assert.equal(g.calls.authUrls[1].searchParams.get('prompt'), 'none');
+  assert.equal(g.calls.fetch[0].init.headers.Authorization, 'Bearer ya29.SECOND');
 });
 
 test('free/busy: only times come out, never titles or attendees', async () => {
@@ -132,7 +162,7 @@ test('401: drops the cached token and retries once with a fresh one', async () =
   await g.G.connect();
   const res = await g.G.freeBusy('2026-12-05', '2026-12-06', 'Asia/Kolkata');
   assert.equal(res.ok, true);
-  assert.deepEqual(g.calls.removed, [TOKEN]);
+  assert.equal(g.calls.fetch[0].init.headers.Authorization, `Bearer ${TOKEN}`);
   assert.equal(g.calls.fetch[1].init.headers.Authorization, 'Bearer ya29.SECOND');
   assert.match(res.text, /free all day/);
 });
@@ -161,8 +191,10 @@ test('disconnect revokes the token and clears everything', async () => {
   await g.G.disconnect();
   const revoke = g.calls.fetch.find((c) => c.url.includes('oauth2.googleapis.com/revoke'));
   assert.ok(revoke);
+  assert.equal(new URLSearchParams(revoke.init.body).get('token'), TOKEN);
   assert.equal(g.calls.cleared, 1);
   assert.equal(g.local.privsightGoogle, undefined);
+  assert.equal(g.session.privsightGoogleToken, undefined);
   assert.equal((await g.G.status()).connected, false);
 });
 
