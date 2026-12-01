@@ -152,6 +152,36 @@ class AiLayerTests(unittest.TestCase):
             self.assertIsNone(llm.settings())
 
 
+class PluginTests(unittest.TestCase):
+    """The plugin's questions must be accepted by questionary itself (regression: dict choices + default)."""
+
+    def test_questions_accepted_by_questionary(self):
+        from commitizen.config import read_cfg
+        from questionary.prompts.common import InquirerControl
+
+        from cz_whackiest import plugin
+        from cz_whackiest.suggestion import Suggestion
+
+        cwd = os.getcwd()
+        try:
+            os.chdir(Path(__file__).resolve().parents[1])  # brownie1/.cz.toml
+            cz = plugin.WhackiestCz(read_cfg())
+        finally:
+            os.chdir(cwd)
+        s = Suggestion("tune", "cache page text", 0.8, [("whack", "x")], "")
+        with mock.patch.object(plugin, "suggest", return_value=s), mock.patch("sys.stderr"):
+            questions = cz.questions()
+
+        prefix_q = next(q for q in questions if q["name"] == "prefix")
+        control = InquirerControl(prefix_q["choices"], default=prefix_q["default"], use_shortcuts=True,
+                                  initial_choice=prefix_q["default"])
+        self.assertEqual(control.get_pointed_at().value, "tune")
+        self.assertIn("suggested", control.get_pointed_at().title)
+        self.assertEqual(next(q for q in questions if q["name"] == "message")["default"], "cache page text")
+        # the config's own question list must not be mutated between runs
+        self.assertIsInstance(cz.custom_settings["questions"][0]["choices"][0], dict)
+
+
 class PrepareMsgTests(unittest.TestCase):
     def test_writes_suggestion_and_skips_messages(self):
         repo = TempRepo()

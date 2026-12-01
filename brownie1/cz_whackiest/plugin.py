@@ -7,10 +7,10 @@ description pre-filled. The developer can accept with Enter, edit, or pick anoth
 
 from __future__ import annotations
 
-import copy
 import sys
 
 from commitizen.cz.customize import CustomizeCommitsCz
+from questionary import Choice
 
 from .conventions import PREFIXES
 from .suggest import suggest
@@ -36,7 +36,9 @@ class WhackiestCz(CustomizeCommitsCz):
         return dict(PREFIXES)
 
     def questions(self):
-        questions = copy.deepcopy(super().questions())
+        # Plain dicts (the config gives tomlkit tables, which cannot hold Choice objects); the
+        # config's own questions are never mutated.
+        questions = [{k: (str(v) if isinstance(v, str) else v) for k, v in q.items()} for q in super().questions()]
         try:
             s = suggest(self.allowed_prefixes(questions), verbose=True)
         except Exception as err:  # git missing, not a repo, ...: plain commitizen behaviour
@@ -48,10 +50,17 @@ class WhackiestCz(CustomizeCommitsCz):
         print(render_panel(s), file=sys.stderr)
         for q in questions:
             if q.get("name") == PREFIX_QUESTION and q.get("type") == "list":
-                q["default"] = s.prefix
+                # questionary validates `default` against Choice objects (or plain strings) BEFORE it
+                # converts dict choices, so the config's dicts must become Choice objects here.
+                choices = []
                 for c in q.get("choices", []):
-                    if isinstance(c, dict) and c.get("value") == s.prefix:
-                        c["name"] = f"{c.get('name', s.prefix)}  * suggested"
+                    choice = Choice.build(c)
+                    if choice.value == s.prefix:
+                        choice.title = f"{choice.title}  * suggested"
+                    choices.append(choice)
+                q["choices"] = choices
+                if any(c.value == s.prefix for c in choices):
+                    q["default"] = s.prefix
             elif q.get("name") == MESSAGE_QUESTION:
                 q["default"] = s.description
         return questions
