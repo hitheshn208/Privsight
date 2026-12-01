@@ -56,3 +56,4 @@ action.
 - Screenshots: only on request, used for one call, downscaled to 768px JPEG and never checkpointed.
 - Page text goes to the cheap reader; the actor only sees its notes.
 - Per-call usage is appended to `logs/usage.jsonl` (`node`, `prompt`, `completion`, `cached`, `image`).
+#This is an extra test line added
