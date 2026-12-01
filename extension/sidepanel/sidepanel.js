@@ -198,6 +198,9 @@
     return (
       msg.includes('back/forward cache') ||
       msg.includes('message channel is closed') ||
+      // Chrome's wording when the page unloads before the content script replies:
+      // "...but the message channel closed before a response was received"
+      msg.includes('message channel closed') ||
       msg.includes('Receiving end does not exist') ||
       msg.includes('Frame was removed') ||
       msg.includes('context invalidated')
@@ -310,7 +313,11 @@
           if (chrome.runtime.lastError) {
             const errMsg = chrome.runtime.lastError.message || '';
             if (isNavigationOrBfcacheError(errMsg) && attemptsLeft > 0) {
-              setTimeout(() => attempt(attemptsLeft - 1), 600);
+              // The page navigated mid-capture: wait for the new page to
+              // finish loading (not just a fixed delay), then capture it.
+              setTimeout(() => {
+                waitForTabReady(tab.id).catch(() => {}).then(() => attempt(attemptsLeft - 1));
+              }, 600);
               return;
             }
             reject(new Error('Content script communication error: ' + errMsg));
