@@ -4,12 +4,14 @@ Every commit in Privsight-wHACKiest now uses the format `<prefix>: <description>
 
 ## What changed in the repo
 
-Only two things were added at the repo root. No code in `backend/`, `extension/` or `Script Redaction/` changed.
+These were added at the repo root. No code in `backend/`, `extension/` or `Script Redaction/` changed.
 
 | Path | What it is |
 |---|---|
 | `.cz.toml` | Commitizen config: the 9 prefixes and the format rule |
-| `brownie1/` | The tool: a Commitizen plugin with the AI layer, a hook installer, a demo script and tests |
+| `brownie1/` | The tools: the commit plugin with the AI layer (`cz_whackiest/`), the README generator (`readme_gen/`, `readme-action/`), a demo script and tests |
+| `.github/workflows/whackiest-readme.yml` | Regenerates `README.whackiest.md` on push and opens a PR (see [Generated README](#generated-readme-feature-2)) |
+| `README.whackiest.md` | The AI-generated README. Don't edit it by hand except inside keep blocks |
 
 The tool uses the same LLM settings as the backend (`backend/.env`), so there is nothing extra to configure if you already run the backend.
 
@@ -120,6 +122,37 @@ The AI never blocks a commit: if it fails, you get a suggestion from the file-pa
 
 Only the staged diff is sent to the LLM configured in `backend/.env`. It is capped at about 8,000 characters. Values that look like API keys, tokens or passwords are masked before sending. Content from lock files and minified files is never sent.
 
+## Generated README (feature 2)
+
+A GitHub Action keeps a second, AI-written README up to date: `README.whackiest.md`. Our hand-written `README.md` is never changed.
+
+How it reaches you:
+1. Someone pushes to `main`.
+2. The action checks whether anything it reads has changed: code, manifests, READMEs or `PROBLEM_STATEMENT.md`. If not, it stops without calling the LLM.
+3. Otherwise it regenerates the file and opens a pull request titled `scribble: update generated README` (or updates the one already open).
+4. Review the PR like any other. If something is wrong, fix the source (code, a README, `PROBLEM_STATEMENT.md`) rather than the generated text, because the generated text is overwritten on the next run.
+
+To keep your own text in the generated file, wrap it in keep markers. It stays put on every run:
+
+```markdown
+<!-- whackiest:keep -->
+Demo video: https://...
+<!-- /whackiest:keep -->
+```
+
+To run it yourself before pushing:
+
+```bash
+python -m readme_gen --dry-run     # print what it would write (uses backend/.env)
+python -m readme_gen               # write README.whackiest.md
+```
+
+To help it understand the project, put the hackathon problem statement in `PROBLEM_STATEMENT.md` at the repo root. It is the strongest signal of what the project is for.
+
+One-time setup by a repo admin:
+- Add the secret `WHACK_LLM_API_KEY` under Settings → Secrets and variables → Actions.
+- Turn on "Allow GitHub Actions to create and approve pull requests" under Settings → Actions → General.
+
 ## Reference
 
 | Command | Purpose |
@@ -128,7 +161,8 @@ Only the staged diff is sent to the LLM configured in `backend/.env`. It is capp
 | `python -m cz_whackiest uninstall` | Remove the hooks and restore any you had before |
 | `python -m cz_whackiest suggest` | Print the suggestion for what's staged |
 | `python brownie1/scripts/demo.py [--no-ai] [--keep]` | End-to-end demo in a throwaway repo |
-| `cd brownie1 && python -m unittest discover -s tests` | Unit tests |
+| `python -m readme_gen [--dry-run] [--force] [--repo PATH]` | Generate `README.whackiest.md` |
+| `cd brownie1 && python -m unittest discover -s tests` | Unit tests (both features) |
 
 | Env variable | Effect |
 |---|---|
@@ -136,3 +170,4 @@ Only the staged diff is sent to the LLM configured in `backend/.env`. It is capp
 | `WHACK_ENV_FILE` | Load a different `.env` file |
 | `WHACK_LLM_TIMEOUT` | LLM timeout in seconds (default 20) |
 | `COMMIT_MODEL` | Use a different model for commits than `READER_MODEL` |
+| `README_MODEL` | Model for the README generator (falls back to `COMMIT_MODEL`, then `READER_MODEL`) |
