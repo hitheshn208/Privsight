@@ -1,0 +1,72 @@
+name: wHACKiest README
+
+# Regenerates README.whackiest.md when the project changes and proposes it as a pull request.
+# Pushes that don't change anything the generator reads exit early (fingerprint), without an LLM call.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!README.whackiest.md"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Regenerate even if nothing relevant changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: whackiest-readme
+  cancel-in-progress: true
+
+jobs:
+  readme:
+    # Never react to the bot's own commits.
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Reuse the PR branch's README (if a PR is already open) so keep-blocks and the fingerprint carry over.
+      - name: Use README from the open PR branch
+        run: |
+          if git fetch --depth=1 origin whackiest/readme 2>/dev/null; then
+            git checkout FETCH_HEAD -- README.whackiest.md 2>/dev/null || true
+          fi
+
+      - name: Generate README
+        id: readme
+        uses: ./brownie1/readme-action
+        with:
+          output-path: README.whackiest.md
+          problem-statement-path: PROBLEM_STATEMENT.md
+          llm-provider: ${{ vars.LLM_PROVIDER || 'deepseek' }}
+          llm-model: ${{ vars.README_MODEL || 'deepseek-chat' }}
+          llm-api-key: ${{ secrets.WHACK_LLM_API_KEY }}
+          force: ${{ inputs.force || false }}
+
+      - name: Open or update the pull request
+        if: steps.readme.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: whackiest/readme
+          add-paths: README.whackiest.md
+          commit-message: "scribble: update generated README"
+          title: "scribble: update generated README"
+          body-path: ${{ steps.readme.outputs.summary-path }}
+          labels: documentation
+          delete-branch: true
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### wHACKiest README"
+            echo "- changed: ${{ steps.readme.outputs.changed }}"
+            echo "- category: ${{ steps.readme.outputs.category }}"
+            echo "- source: ${{ steps.readme.outputs.source }}"
+          } >> "$GITHUB_STEP_SUMMARY"
