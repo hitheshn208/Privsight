@@ -45,6 +45,8 @@ The backend works out what changed on its own; `changed_since_last_step` is acce
 | `type_text` | `target_id`, `text`, `submit?` | set value; press Enter if `submit` |
 | `scroll` | `direction` (`up`/`down`) | scroll one viewport |
 | `open_url` | `url` | navigate current tab |
+| `new_tab` | `url`, `tab` | open `url` in a new tab labelled `tab`, continue there (multi-tab tasks) |
+| `switch_tab` | `tab` | activate the agent tab with that label, continue there |
 | `go_back` | -- | history back |
 | `read_page` | -- | reply with `page_text` (redacted visible text, same step) |
 | `request_screenshot` | -- | reply with `screenshot` (same step, same element numbering) |
@@ -64,3 +66,46 @@ The page can reload, navigate or re-render between the snapshot and the action.
 ```jsonc
 { "type": "step", "session_id": "abc", "seq": 9, "discarded": "element 12 changed", "snapshot": { ... } }
 ```
+
+## Todo list (plan)
+
+Every reply carries the planner's live todo list (at most 7 items) so the UI can show progress:
+
+```jsonc
+{ "session_id": "abc", "status": "running", "action": { ... },
+  "plan": [
+    { "id": 1, "goal": "Find iPhone 16 price on Amazon", "kind": "search", "status": "done", "tab": "amazon", "result": "Amazon: 79,900" },
+    { "id": 2, "goal": "Find iPhone 16 price on Flipkart", "kind": "search", "status": "active", "tab": "flipkart", "result": null },
+    { "id": 3, "goal": "Compare the prices", "kind": "compare", "status": "pending", "tab": null, "result": null }
+  ] }
+```
+
+`status` is `pending` / `active` (the item being worked on) / `done` / `skipped`. `kind` is one of `navigate`, `search`, `act`, `read`, `compare`, `user`. Some kinds let the backend skip an LLM call:
+
+- `read`: the backend asks for `read_page` directly.
+- `compare`: answered from the results already collected, with no page.
+- A todo assigned to another `tab`: the backend sends `new_tab` / `switch_tab` directly.
+
+## Changing the goal mid-task
+
+Only one request is in flight at a time, so a goal change typed by the user rides on the **next** `step`, `screenshot` or `page_text` message:
+
+```jsonc
+{ "type": "step", "session_id": "abc", "seq": 12, "task_update": "only phones under 20k", "snapshot": { ... } }
+```
+
+The backend merges it into the task and re-plans only the unfinished todos. Finished todos and their results are kept, and the change doesn't count toward the stuck-replan limit. The reply carries the new `plan`.
+
+## Multi-tab tasks
+
+When a task compares across sites, the planner gives each site's todos a `tab` label. The backend sends `new_tab {url, tab}` to open a tab and `switch_tab {tab}` to return to one. Each snapshot should report the label of the tab it was captured from in `snapshot.tab`. Use `null` for the tab the task started in.
+
+## Cross-task memory
+
+The extension owns memory and stores it locally. It can send up to 5 short relevant entries with `start`. They are shown to the planner only:
+
+```jsonc
+{ "type": "start", "session_id": "abc", "task": "...", "memories": ["preference: prefers Flipkart"], "snapshot": { ... } }
+```
+
+The final `done` reply may carry `remember`: lines worth saving for later tasks. Lines that start with `preference:` are user preferences, and the rest are one-line task results.

@@ -21,6 +21,8 @@ def _classify(last: dict, url: str, page_sig: str, hashes: list[str]) -> tuple[s
         return f"navigated to {short_url(url)}", True
 
     kind = last["type"]
+    if kind in ("new_tab", "switch_tab"):
+        return f"now in tab at {short_url(url)}", True
     # Old checkpoints have no hashes: fall back to "any change is a change".
     similarity = overlap(last.get("hashes"), hashes) if "hashes" in last else (1.0 if page_sig == last.get("page_sig") else 0.0)
 
@@ -61,6 +63,10 @@ def observe(state: dict) -> dict:
         page_sig=page_sig,
         screenshot_available=bool(snapshot.get("screenshot_available")),
     )
+    active = snapshot.get("tab") or state.get("active_tab") or "main"
+    tabs = dict(state.get("tabs") or {})
+    tabs[active] = {"url": url, "title": update["title"]}
+    update.update(active_tab=active, tabs=tabs)
 
     last = state.get("last_action")
     if state.get("incoming") == "step" and last and state.get("discarded"):

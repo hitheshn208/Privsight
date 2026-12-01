@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from .config import ALLOWED_ORIGINS
 from .graph.build_graph import build_graph
+from .graph.nodes._common import todo_view
 from .llm import reset_turn_llm_ms, turn_llm_ms
 from .schemas import AgentResponse, ClientMessage
 
@@ -26,7 +27,13 @@ def _initial_state(msg: ClientMessage) -> dict:
         "task": msg.task,
         "status": "running",
         "plan": [],
-        "plan_idx": 0,
+        "preferences": [],
+        "goal_change": None,
+        "task_history": [],
+        "auto_reads": [],
+        "long_memory": [],
+        "tabs": {},
+        "active_tab": "main",
         "start_url": None,
         "memory": [],
         "journal": [],
@@ -108,11 +115,14 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
         if _session_exists(msg.session_id):
             _delete_session(msg.session_id)
         graph_input = {**_initial_state(msg), "snapshot": snapshot, "incoming": "start"}
+        graph_input["long_memory"] = [m.strip()[:200] for m in msg.memories if m and m.strip()][:5]
     else:
         # Always set, so a reason from an earlier turn never lingers in state.
         graph_input = {"incoming": msg.type, "discarded": msg.discarded if msg.type == "step" else None}
         if snapshot:
             graph_input["snapshot"] = snapshot
+        if msg.task_update and msg.task_update.strip():
+            graph_input["goal_change"] = msg.task_update.strip()[:500]
         if msg.type == "screenshot":
             configurable["screenshot_b64"] = msg.snapshot.screenshot_b64 if msg.snapshot else None
         elif msg.type == "page_text":
@@ -125,6 +135,8 @@ def _run_turn(msg: ClientMessage) -> AgentResponse:
         action=result.get("pending_action"),
         summary=result.get("summary"),
         seq=msg.seq,
+        plan=todo_view(result.get("plan")) or None,
+        remember=result.get("remember") or None,
     )
 
 

@@ -9,7 +9,7 @@
  */
 
 // Backend client (AgentBackendClient), local trace store and the agent runner
-importScripts('../shared/trace-store.js', '../sidepanel/session.js', 'agent-runner.js', 'credentials.js');
+importScripts('../shared/trace-store.js', '../shared/memory-store.js', '../sidepanel/session.js', 'agent-runner.js', 'credentials.js');
 
 // ── Extension icon toggles the floating island ───────────
 // The side panel is retired; make sure a panel behaviour saved by an older

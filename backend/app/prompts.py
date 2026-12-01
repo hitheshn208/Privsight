@@ -11,7 +11,8 @@ from .config import MAX_ELEMENTS, MAX_JOURNAL_IN_PROMPT, MAX_LABEL_CHARS
 ACTOR_SYSTEM = """You are PrivSight, a privacy-preserving browser agent. Each turn you get the task, a plan, notes, recent actions with their observed outcomes, and the interactive elements visible in the current viewport as lines `id tag "label"`. Respond with exactly one tool call.
 
 Rules:
-- Work on the current subgoal (marked →). Set subgoal_done=true when the page shows it is satisfied.
+- Work on the current todo item (marked →). Set subgoal_done=true when the page shows it is satisfied, and put what it found (value, name, answer) in `note`: that becomes the item's result.
+- Tabs are opened and switched for you; always work in the current tab.
 - Only use ids from the current element list; ids change every turn.
 - If the site you need is not open, use open_url instead of hunting for links.
 - To search, type_text into the search box with submit=true. If RECENT says the search did not navigate, click the search/submit button instead of typing again.
@@ -23,32 +24,70 @@ Rules:
 - Call task_complete as soon as the task is done, with the answer/result in summary. If it is impossible, task_complete with success=false and the reason."""
 
 PLANNER_SYSTEM = """You plan tasks for a browser agent that acts one step at a time (click, type, scroll, open_url, go_back, read_page).
-Return 1-5 short subgoals, each with a concrete observable `done_when`. Keep them coarse: one subgoal per page/milestone, not per click.
-Set start_url to a full URL only if the task clearly needs a different site than the current page (e.g. "search amazon for..." while on google). Otherwise null.
-Never plan to enter passwords or personal data; plan a subgoal "user signs in" instead."""
+Return a TODO LIST of 1-7 items. Keep it coarse: one item per page or milestone, never per click. Each item has:
+- id: 1, 2, 3 ...
+- goal: short imperative; done_when: a concrete, observable condition.
+- kind: navigate (reach a site/page), search (run a search), act (click/fill/change something), read (read text on the current page to extract facts), compare (combine results of earlier items, no browsing), user (the human must do it, e.g. sign in).
+- tab: null for normal tasks. Only when the task compares or collects across DIFFERENT sites, give each site its own short tab label (e.g. "amazon", "flipkart") and put that site's items under that label.
+- url: a full start URL for the first item of each tab when you know it; otherwise null.
+- depends_on: ids of earlier items this one needs; a final compare item depends on the items whose results it combines.
+Set start_url to a full URL only if the first item clearly needs a different site than the current page (e.g. "search amazon for..." while on google). Otherwise null. Never set it for a multi-tab plan (tabs have their own url).
+preferences: lasting user preferences stated in the task (e.g. "prefers Flipkart", "budget under 50k"); usually [].
+Never plan to enter passwords or personal data; plan a kind=user item "user signs in" instead."""
 
-REPLANNER_SYSTEM = """A browser agent is stuck: its recent actions produced no progress. Given the task, old plan, history and current page, return a revised plan for the REMAINING work (1-5 subgoals) that tries a different approach (another element, search, direct URL via start_url, go back, or reading the page). If the task is truly impossible, return a single subgoal whose goal starts with "IMPOSSIBLE:" followed by the reason."""
+REPLANNER_SYSTEM = """A browser agent is stuck: its recent actions produced no progress. Given the task, the todo list (✓ = done, with results), history and current page, return todo items for the REMAINING work only (1-5 items, same fields as a plan) that try a different approach (another element, search, direct URL via start_url, go back, or reading the page). Done items are kept automatically: number new items after them; you may list done ids in depends_on. If the task is truly impossible, return a single item whose goal starts with "IMPOSSIBLE:" followed by the reason. preferences: []."""
+
+REPLAN_EDIT_SYSTEM = """The user changed or refined the goal of a running browser task. Given the old task, the user's new instruction, the todo list (✓ = done, with results), notes and current page, return:
+- task: the full updated task in one sentence (old task merged with the new instruction; the new instruction wins on conflicts).
+- plan: todo items for the REMAINING work only (1-7 items, same fields as a plan). Done items are kept automatically: number new items after them and reuse their results via depends_on where useful. Continue from the current page when possible.
+- start_url: only if the next item needs another site; otherwise null.
+- preferences: lasting user preferences stated in the new instruction; usually [].
+If the new goal cannot be done, return one item whose goal starts with "IMPOSSIBLE:" followed by the reason."""
+
+COMPARE_SYSTEM = """You finish a browser task by combining results the agent already collected (one per todo item, possibly from different sites/tabs) and its notes. Answer the user's task directly and concisely (max 150 words). Compare like with like, name the source of each value, and say clearly when a value is missing. Do not invent data."""
 
 READER_SYSTEM = """You read the visible text of a web page for a browser agent. Extract only what matters for the task and current subgoal.
 - notes: at most 80 words of key facts (numbers, names, dates, links' text). No filler.
 - subgoal_done: true if this text satisfies the current subgoal.
 - answer: if the text fully answers the WHOLE task (e.g. a question or a summary request), the final answer for the user (concise, max 150 words); otherwise null."""
 
+_TODO_ITEM = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "integer"},
+        "goal": {"type": "string"},
+        "done_when": {"type": "string"},
+        "kind": {"type": "string", "enum": ["navigate", "search", "act", "read", "compare", "user"]},
+        "tab": {"type": ["string", "null"]},
+        "url": {"type": ["string", "null"]},
+        "depends_on": {"type": "array", "items": {"type": "integer"}},
+    },
+    "required": ["id", "goal", "done_when", "kind", "tab", "url", "depends_on"],
+    "additionalProperties": False,
+}
+
 PLAN_SCHEMA = {
     "type": "object",
     "properties": {
-        "plan": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"goal": {"type": "string"}, "done_when": {"type": "string"}},
-                "required": ["goal", "done_when"],
-                "additionalProperties": False,
-            },
-        },
+        "plan": {"type": "array", "items": _TODO_ITEM},
         "start_url": {"type": ["string", "null"]},
+        "preferences": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["plan", "start_url"],
+    "required": ["plan", "start_url", "preferences"],
+    "additionalProperties": False,
+}
+
+EDIT_SCHEMA = {
+    "type": "object",
+    "properties": {"task": {"type": "string"}, **PLAN_SCHEMA["properties"]},
+    "required": ["task", *PLAN_SCHEMA["required"]],
+    "additionalProperties": False,
+}
+
+COMPARE_SCHEMA = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}},
+    "required": ["answer"],
     "additionalProperties": False,
 }
 
@@ -162,16 +201,31 @@ def host_of(url: str | None) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def render_plan(plan: list[dict], plan_idx: int) -> str:
+def render_plan(plan: list[dict], current: int | None) -> str:
+    """Compact todo list: done items carry their result, only the current
+    one carries its done_when, future items are just goals."""
     lines = []
     for i, step in enumerate(plan):
-        if i < plan_idx:
-            lines.append(f"✓ {i + 1}. {step['goal']}")
-        elif i == plan_idx:
-            lines.append(f"→ {i + 1}. {step['goal']} (done when: {step['done_when']})")
+        num = step.get("id", i + 1)
+        tab = f" [tab {step['tab']}]" if step.get("tab") else ""
+        if step.get("status") == "done":
+            result = f" → {_clip(step['result'], 60)}" if step.get("result") else ""
+            lines.append(f"✓ {num}. {step['goal']}{tab}{result}")
+        elif step.get("status") == "skipped":
+            lines.append(f"✗ {num}. {step['goal']} (skipped)")
+        elif i == current:
+            lines.append(f"→ {num}. {step['goal']}{tab} (done when: {step['done_when']})")
         else:
-            lines.append(f"  {i + 1}. {step['goal']}")
+            lines.append(f"  {num}. {step['goal']}{tab}")
+    if plan and current is None:
+        lines.append("(all items done: call task_complete with the answer)")
     return "\n".join(lines) or "(no plan)"
+
+
+def _current_index(plan: list[dict]) -> int | None:
+    from .graph.nodes._common import current_index  # local: _common imports this module
+
+    return current_index(plan)
 
 
 def render_actor_context(state: dict, feedback: str | None = None) -> str:
@@ -179,13 +233,14 @@ def render_actor_context(state: dict, feedback: str | None = None) -> str:
     memory = state.get("memory", [])
     sections = [
         f"TASK: {state['task']}",
-        f"PLAN:\n{render_plan(state.get('plan', []), state.get('plan_idx', 0))}",
+        f"PLAN:\n{render_plan(state.get('plan', []), _current_index(state.get('plan', [])))}",
     ]
     if memory:
         sections.append("NOTES:\n" + "\n".join(f"- {m}" for m in memory))
     sections.append("RECENT:\n" + ("\n".join(f"- {j}" for j in journal) if journal else "(none yet)"))
     if feedback:
         sections.append(f"LAST RESULT: {feedback}")
-    sections.append(f"PAGE: {_clip(state.get('title'), 80) or '(untitled)'} | {short_url(state.get('url'))}")
+    tab = f"[tab {state['active_tab']}] " if len(state.get("tabs") or {}) > 1 else ""
+    sections.append(f"PAGE: {tab}{_clip(state.get('title'), 80) or '(untitled)'} | {short_url(state.get('url'))}")
     sections.append(f"ELEMENTS:\n{render_elements(state.get('elements', []))}")
     return "\n\n".join(sections)

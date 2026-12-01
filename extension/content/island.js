@@ -36,7 +36,7 @@
   const DOCK_W = 400;
   const DOCK_GAP = 10;
 
-  let state = { phase: 'idle', messages: [], ask: null, status: '', stats: null };
+  let state = { phase: 'idle', messages: [], ask: null, status: '', stats: null, plan: null, pendingUpdate: false, memory: null };
   let visible = false;
   let docked = false;              // shown as a full-height side panel
   let mode = null;                 // 'pill' | 'bubble' | 'card' | 'dock'
@@ -57,6 +57,7 @@
     dashboard: icon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>', 14),
     shield: icon('<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/>', 12),
     dock: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14 4v16"/>', 15),
+    edit: icon('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>', 12),
     float: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="11" y="11" width="7" height="6" rx="1.2" fill="currentColor" stroke="none"/>', 15),
   };
   const robot = (cls = '') =>
@@ -152,6 +153,17 @@
         transition: opacity .18s ease, transform .18s ease; }
       .bubble:hover .stop, .stop:focus-visible { opacity: 1; transform: scale(1); }
       .stop:hover { background: #f43f5e; border-color: #f43f5e; }
+      .goal-btn { position: absolute; left: -4px; top: -4px; width: 24px; height: 24px; border-radius: 50%;
+        display: grid; place-items: center; padding: 0; cursor: pointer; color: #fff;
+        background: rgba(12,13,22,.92); border: 1px solid rgba(255,255,255,.18);
+        box-shadow: 0 4px 12px rgba(0,0,0,.35); opacity: 0; transform: scale(.7);
+        transition: opacity .18s ease, transform .18s ease; }
+      .bubble:hover .goal-btn, .goal-btn:focus-visible { opacity: 1; transform: scale(1); }
+      .goal-btn:hover { background: #6366f1; border-color: #6366f1; }
+      .b-prog { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); padding: 2px 8px; border-radius: 999px;
+        font: 700 11px/16px system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; white-space: nowrap;
+        background: rgba(12,13,22,.92); border: 1px solid rgba(255,255,255,.18); pointer-events: none; }
+      .b-prog:empty { display: none; }
 
       /* Pill: type a task */
       .pill { width: var(--pill-w, ${PILL_W}px); display: flex; align-items: center; gap: 8px; padding: 9px 9px 9px 10px; }
@@ -250,6 +262,42 @@
       .d-working .btn:hover { background: #f43f5e; border-color: #f43f5e; }
       .dock .compose { margin: 0 12px 10px; }
 
+      /* Todo list from the planner */
+      .d-plan { margin: 10px 12px 0; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+      .d-plan[hidden] { display: none; }
+      .d-plan h4, .d-mem summary { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+        display: flex; align-items: center; gap: 6px; }
+      .d-plan h4 em { font-style: normal; font-weight: 600; color: var(--soft); text-transform: none; letter-spacing: 0; margin-left: auto; }
+      .d-plan ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 190px; overflow-y: auto; }
+      .todo { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 18px; color: var(--soft); }
+      .todo i { flex: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.3);
+        display: grid; place-items: center; font: 700 10px/1 system-ui, sans-serif; font-style: normal; color: #fff; }
+      .todo.active { color: #fff; font-weight: 600; }
+      .todo.active i { border-color: var(--accent); background: rgba(129,140,248,.25); animation: pulse 1.2s ease-in-out infinite; }
+      .todo.done { color: var(--muted); }
+      .todo.done i { border: 0; background: #10b981; }
+      .todo.skipped { color: var(--muted); text-decoration: line-through; }
+      .todo .t-text { flex: 1; min-width: 0; }
+      .todo .t-res { display: block; font-size: 11.5px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .todo .t-tab { flex: none; padding: 0 6px; border-radius: 6px; font-size: 10.5px; font-weight: 600; color: #c7d2fe; background: rgba(99,102,241,.22); }
+      .d-plan .updating { margin-top: 6px; font-size: 11.5px; color: #fbbf24; }
+
+      /* Cross-task memory */
+      .d-mem { margin: 8px 12px 0; padding: 8px 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+      .d-mem summary { cursor: pointer; margin: 0; list-style: none; }
+      .d-mem summary::-webkit-details-marker { display: none; }
+      .d-mem[open] summary { margin-bottom: 6px; }
+      .d-mem ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; }
+      .d-mem li { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--soft); }
+      .d-mem li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .d-mem li button, .d-mem .m-row button { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 12px; }
+      .d-mem li button:hover { color: #fb7185; }
+      .d-mem .m-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+      .d-mem .m-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+      .d-mem .m-row .m-clear { margin-left: auto; }
+      .d-mem .m-row .m-clear:hover { color: #fb7185; }
+      .d-mem .m-empty { font-size: 12px; color: var(--muted); }
+
       @media (prefers-reduced-motion: reduce) {
         .bubble .gaze, .bubble .float, .bubble .ground, .eye, .island.is-working .look .gaze { animation: none !important; }
         .island, .layer { transition-duration: .01s !important; }
@@ -261,6 +309,8 @@
         <div class="ground"></div>
         <div class="float">${robot('lg')}</div>
         <button class="stop" type="button" title="Stop task" aria-label="Stop task">${ICONS.stop}</button>
+        <button class="goal-btn" type="button" title="Change the goal" aria-label="Change the goal">${ICONS.edit}</button>
+        <span class="b-prog"></span>
       </div>
 
       <div class="layer pill">
@@ -314,6 +364,10 @@
           <div><b class="s-rec">0</b><span>Sensitive found</span></div>
           <div class="masked"><b class="s-rem">0</b><span>Masked locally</span></div>
         </div>
+        <div class="d-plan" hidden><h4>Plan <em></em></h4><ol></ol><div class="updating" hidden>Updating the plan with your change…</div></div>
+        <details class="d-mem"><summary>Memory <em></em></summary><ul></ul>
+          <div class="m-row"><label><input type="checkbox" class="m-on"> Remember between tasks</label><button type="button" class="m-clear">Clear all</button></div>
+        </details>
         <div class="d-body" aria-live="polite">
           <div class="d-empty">
             ${robot()}
@@ -356,7 +410,16 @@
     input: $('.dock textarea'),
     send: $('.dock .send'),
     newBtn: $('.dock .new'),
+    plan: $('.d-plan'),
+    planList: $('.d-plan ol'),
+    planCount: $('.d-plan h4 em'),
+    planUpdating: $('.d-plan .updating'),
+    mem: $('.d-mem'),
+    memList: $('.d-mem ul'),
+    memCount: $('.d-mem summary em'),
+    memOn: $('.d-mem .m-on'),
   };
+  const DOCK_PLACEHOLDER = dk.input.placeholder;
   const ui = {
     pillInput: $('.pill textarea'),
     pillSend: $('.pill .send'),
@@ -369,6 +432,8 @@
     newBtn: $('.card .new'),
     cardClose: $('.card .close'),
     stop: $('.stop'),
+    goalBtn: $('.goal-btn'),
+    prog: $('.b-prog'),
   };
 
   // ── Messaging with the background runner ────────────────────
@@ -421,8 +486,11 @@
     if (appearing) requestAnimationFrame(() => requestAnimationFrame(() => island.classList.remove('no-anim')));
 
     if (mode === 'bubble') {
-      layers.bubble.setAttribute('aria-label', `PrivSight is working${state.status ? `: ${state.status}` : ''}`);
-      layers.bubble.title = state.status || 'PrivSight is working';
+      const prog = planProgress(state.plan);
+      ui.prog.textContent = prog ? `${prog.done}/${prog.total}` : '';
+      const label = [prog?.current ? `${prog.done}/${prog.total} · ${prog.current}` : '', state.status].filter(Boolean).join(' — ');
+      layers.bubble.setAttribute('aria-label', `PrivSight is working${label ? `: ${label}` : ''}`);
+      layers.bubble.title = label || 'PrivSight is working';
     } else if (mode === 'card') {
       renderCard();
     } else if (mode === 'dock') {
@@ -511,8 +579,81 @@
 
     dk.working.hidden = !working;
     dk.workingText.textContent = state.status || 'Working on this page…';
-    dk.compose.hidden = working || Boolean(asking);
+    // While working, the box stays open: a message changes the running task's goal
+    dk.compose.hidden = Boolean(asking);
+    dk.input.placeholder = working ? 'Change or refine the goal…' : DOCK_PLACEHOLDER;
     dk.newBtn.hidden = working || Boolean(asking);
+
+    renderPlan();
+    renderMemory();
+  }
+
+  function planProgress(plan) {
+    if (!Array.isArray(plan) || !plan.length) return null;
+    const done = plan.filter((t) => t.status === 'done' || t.status === 'skipped').length;
+    const current = plan.find((t) => t.status === 'active');
+    return { done, total: plan.length, current: current ? current.goal : '' };
+  }
+
+  function renderPlan() {
+    const plan = Array.isArray(state.plan) ? state.plan : [];
+    dk.plan.hidden = plan.length === 0;
+    const prog = planProgress(plan);
+    dk.planCount.textContent = prog ? `${prog.done}/${prog.total}` : '';
+    dk.planList.replaceChildren(...plan.map((t) => {
+      const li = document.createElement('li');
+      li.className = `todo ${t.status || 'pending'}`;
+      const mark = document.createElement('i');
+      mark.textContent = t.status === 'done' ? '✓' : '';
+      const text = document.createElement('span');
+      text.className = 't-text';
+      text.textContent = t.goal;
+      if (t.result && t.status === 'done') {
+        const res = document.createElement('span');
+        res.className = 't-res';
+        res.textContent = t.result;
+        res.title = t.result;
+        text.append(res);
+      }
+      li.append(mark, text);
+      if (t.tab) {
+        const chip = document.createElement('span');
+        chip.className = 't-tab';
+        chip.textContent = t.tab;
+        li.append(chip);
+      }
+      return li;
+    }));
+    dk.planUpdating.hidden = !state.pendingUpdate;
+  }
+
+  function renderMemory() {
+    const mem = state.memory;
+    dk.mem.hidden = !mem;
+    if (!mem) return;
+    const items = Array.isArray(mem.items) ? mem.items : [];
+    dk.memCount.textContent = items.length ? `(${items.length})` : '';
+    dk.memOn.checked = mem.on !== false;
+    if (!items.length) {
+      const empty = document.createElement('li');
+      empty.className = 'm-empty';
+      empty.textContent = mem.on === false ? 'Memory is off.' : 'Nothing remembered yet. Results and preferences from finished tasks show up here.';
+      dk.memList.replaceChildren(empty);
+      return;
+    }
+    dk.memList.replaceChildren(...items.map((m) => {
+      const li = document.createElement('li');
+      const text = document.createElement('span');
+      text.textContent = m.text;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.title = 'Forget this';
+      del.setAttribute('aria-label', 'Forget this');
+      del.textContent = '✕';
+      del.addEventListener('click', () => send({ type: 'ISLAND_MEMORY', op: 'remove', id: m.id }));
+      li.append(text, del);
+      return li;
+    }));
   }
 
   function setDocked(next) {
@@ -587,7 +728,16 @@
 
   function submit() {
     const prompt = draft.trim();
-    if (!prompt || state.phase === 'working' || state.phase === 'ask') return;
+    if (!prompt || state.phase === 'ask') return;
+    if (state.phase === 'working') {
+      // Change the running task's goal; the runner re-plans on the next step
+      draft = '';
+      saveDraft(true);
+      state = { ...state, pendingUpdate: true, messages: [...state.messages, { role: 'user', text: prompt }] };
+      render();
+      send({ type: 'ISLAND_UPDATE', prompt });
+      return;
+    }
     draft = '';
     saveDraft(true);
     // Shrink straight away; the runner's state update follows
@@ -622,6 +772,10 @@
     send({ type: 'ISLAND_NEW' });
   }));
   ui.stop.addEventListener('click', () => send({ type: 'ISLAND_STOP' }));
+  // Floating bubble: open the side panel to type a goal change
+  ui.goalBtn.addEventListener('click', () => { setDocked(true); setTimeout(focusInput, 280); });
+  dk.memOn.addEventListener('change', () => send({ type: 'ISLAND_MEMORY', op: 'toggle', on: dk.memOn.checked }));
+  $('.d-mem .m-clear').addEventListener('click', () => send({ type: 'ISLAND_MEMORY', op: 'clear' }));
   $('.d-stop').addEventListener('click', () => send({ type: 'ISLAND_STOP' }));
   shadow.querySelectorAll('.dock-btn').forEach((b) => b.addEventListener('click', () => setDocked(true)));
   $('.float-btn').addEventListener('click', () => setDocked(false));

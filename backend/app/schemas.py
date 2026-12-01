@@ -31,6 +31,8 @@ class ClientSnapshot(BaseModel):
     # Kept for backward compatibility; the backend computes its own diff.
     changed_since_last_step: List[int] = []
     screenshot_available: bool = False
+    # Label of the agent tab this capture came from (multi-tab tasks).
+    tab: Optional[str] = None
     # Only populated in reply to a request_screenshot action.
     screenshot_b64: Optional[str] = None
 
@@ -54,6 +56,11 @@ class ClientMessage(BaseModel):
     # the page changed (reload / navigation / target element changed) while
     # the agent was deciding. The value is a short reason.
     discarded: Optional[str] = None
+    # Mid-task goal change typed by the user; rides on the next step /
+    # screenshot / page_text message (only one request is ever in flight).
+    task_update: Optional[str] = None
+    # Cross-task memories the extension picked for this task (start only).
+    memories: List[str] = []
 
 
 ActionType = Literal[
@@ -61,6 +68,8 @@ ActionType = Literal[
     "type_text",
     "scroll",
     "open_url",
+    "new_tab",
+    "switch_tab",
     "go_back",
     "read_page",
     "request_screenshot",
@@ -76,10 +85,20 @@ class AgentAction(BaseModel):
     submit: Optional[bool] = None
     direction: Optional[Literal["up", "down"]] = None
     url: Optional[str] = None
+    tab: Optional[str] = None
     message: Optional[str] = None
     summary: Optional[str] = None
     success: Optional[bool] = None
     reason: Optional[str] = None
+
+
+class TodoOut(BaseModel):
+    id: int
+    goal: str
+    kind: str
+    status: Literal["pending", "active", "done", "skipped"]
+    tab: Optional[str] = None
+    result: Optional[str] = None
 
 
 class AgentResponse(BaseModel):
@@ -88,3 +107,7 @@ class AgentResponse(BaseModel):
     action: Optional[AgentAction] = None
     summary: Optional[str] = None
     seq: Optional[int] = None
+    # The live todo list, sent with every reply (at most 7 short items).
+    plan: Optional[List[TodoOut]] = None
+    # Entries for the extension's cross-task memory; only on the final reply.
+    remember: Optional[List[str]] = None

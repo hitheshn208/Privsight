@@ -18,5 +18,12 @@ def finish(state: dict) -> dict:
     if status == "done":
         pending = state.get("pending_action") or {"type": "task_complete", "summary": summary, "success": True}
 
+    # Cross-task memory, built without an LLM call; the extension stores it.
+    remember = []
+    if status == "done":
+        remember = [f"preference: {p}" for p in state.get("preferences", [])]
+        if summary:
+            remember.append(f"{state.get('task', '')[:120]} -> {summary[:200]}")
+
     log.info("session %s finished: %s | usage=%s", state.get("session_id"), status, state.get("usage"))
-    return {"status": status, "summary": summary, "pending_action": pending}
+    return {"status": status, "summary": summary, "pending_action": pending, "remember": remember}

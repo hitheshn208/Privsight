@@ -1,5 +1,6 @@
 from ..config import MAX_TOTAL_STEPS
 from .nodes._common import screenshot_allowed
+from .nodes.todo_step import todo_route
 
 
 def vision_gate(state: dict) -> bool:
@@ -22,20 +23,27 @@ def route_after_observe(state: dict) -> str:
         return "reader"
     if not state.get("plan"):
         return "planner"
-    if state.get("stuck_level", 0) >= 3:
+    if state.get("goal_change") or state.get("stuck_level", 0) >= 3:
         return "replanner"
+    todo_next = todo_route(state)
+    if todo_next:
+        return todo_next
     if vision_gate(state):
         return "request_vision"
     return "actor"
 
 
 def route_to_action(state: dict) -> str:
-    """Shared by reader / actor."""
+    """Shared by reader / actor / compare / planner / replanner."""
     if state.get("status", "running") != "running":
         return "finish"
     if state.get("pending_action"):
         return "emit"
-    return "actor"
+    return todo_route(state) or "actor"
+
+
+def route_after_todo_step(state: dict) -> str:
+    return "emit" if state.get("pending_action") else "actor"
 
 
 def route_after_plan(state: dict) -> str:

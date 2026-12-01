@@ -53,7 +53,7 @@ READER_MODEL = _required("READER_MODEL")
 # Sized to fit each node's own output: a cut-off tool call / JSON is lost
 # entirely (the reader's schema alone allows ~80 + 150 words).
 ACTOR_MAX_TOKENS = _int("ACTOR_MAX_TOKENS", 400)
-PLANNER_MAX_TOKENS = _int("PLANNER_MAX_TOKENS", 350)
+PLANNER_MAX_TOKENS = _int("PLANNER_MAX_TOKENS", 700)  # todo list with kinds/tabs/deps
 READER_MAX_TOKENS = _int("READER_MAX_TOKENS", 500)
 # Per-request timeout; the SDK default (600 s, 2 retries) could freeze a task for 10+ minutes.
 LLM_TIMEOUT_SECONDS = _int("LLM_TIMEOUT_SECONDS", 45)
@@ -74,6 +74,7 @@ REASONING_TOKEN_HEADROOM = _int("REASONING_TOKEN_HEADROOM", 1000)
 MAX_TOTAL_STEPS = _int("MAX_TOTAL_STEPS", 30)
 MAX_SCREENSHOTS = _int("MAX_SCREENSHOTS", 6)
 MAX_REPLANS = _int("MAX_REPLANS", 2)
+MAX_TABS = _int("MAX_TABS", 4)  # agent-opened tabs per task (multi-tab compare)
 MAX_ELEMENTS = _int("MAX_ELEMENTS", 80)
 MAX_LABEL_CHARS = _int("MAX_LABEL_CHARS", 60)
 MAX_JOURNAL_IN_PROMPT = _int("MAX_JOURNAL_IN_PROMPT", 5)

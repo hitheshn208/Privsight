@@ -16,7 +16,7 @@
  * Loaded with importScripts() from service-worker.js, after
  * shared/trace-store.js and sidepanel/session.js (AgentBackendClient).
  */
-/* global AgentBackendClient, PrivSightTrace, applySessionMessage */
+/* global AgentBackendClient, PrivSightTrace, PrivSightMemory, applySessionMessage */
 (function (global) {
   'use strict';
 
@@ -40,7 +40,8 @@
   // ── Island UI state ─────────────────────────────────────────
   // phase: 'idle' | 'working' | 'ask' | 'done'
   // shown: the island is on (every tab, like the old side panel) until the user hides it
-  let ui = { shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '' };
+  // plan: the backend's live todo list; pendingUpdate: a typed goal change is on its way
+  let ui = { shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '', plan: null, pendingUpdate: false, memory: null };
   let run = null;        // the active task, see startAgent()
   let keepAlive = null;
 
@@ -64,9 +65,13 @@
       }
     })
     .catch(() => {});
+  uiReady.then(() => refreshMemoryUi()).catch(() => {});
 
   function snapshot() {
-    return { phase: ui.phase, messages: ui.messages, ask: ui.ask, status: ui.status, stats: ui.stats || null };
+    return {
+      phase: ui.phase, messages: ui.messages, ask: ui.ask, status: ui.status, stats: ui.stats || null,
+      plan: ui.plan || null, pendingUpdate: Boolean(ui.pendingUpdate), memory: ui.memory || null,
+    };
   }
 
   function isVisible() {
@@ -170,7 +175,16 @@
           sendResponse({ ok: true, visible: Boolean(tab) && isVisible(), state: snapshot() });
           return;
         case 'ISLAND_SUBMIT':
-          startAgent(String(message.prompt || '').trim(), tab);
+        case 'ISLAND_UPDATE': {
+          const text = String(message.prompt || '').trim();
+          // Typing while a task runs changes its goal instead of starting a new one
+          if (run) queueTaskUpdate(text);
+          else if (type === 'ISLAND_SUBMIT') startAgent(text, tab);
+          sendResponse({ ok: true });
+          return;
+        }
+        case 'ISLAND_MEMORY':
+          await handleMemoryMessage(message);
           sendResponse({ ok: true });
           return;
         case 'ISLAND_STOP':
@@ -187,6 +201,8 @@
             ui.phase = 'idle';
             ui.ask = null;
             ui.stats = null;
+            ui.plan = null;
+            ui.pendingUpdate = false;
             publish();
           }
           sendResponse({ ok: true });
@@ -210,6 +226,43 @@
   }
 
   chrome.runtime.onMessage.addListener(handleIslandMessage);
+
+  // ── Mid-task goal change ────────────────────────────────────
+  function queueTaskUpdate(text) {
+    if (!text || !run) return;
+    if (!AgentBackendClient.queueTaskUpdate(text)) return;
+    ui.pendingUpdate = true;
+    addMessage('user', text);
+    setStatus('Updating the plan with your change');
+  }
+
+  /** Every backend reply carries the todo list; keep the island in sync. */
+  function applyTurnResponse(resp) {
+    if (!resp) return resp;
+    let changed = false;
+    if (Array.isArray(resp.plan)) { ui.plan = resp.plan; changed = true; }
+    if (ui.pendingUpdate && !AgentBackendClient.hasPendingTaskUpdate()) { ui.pendingUpdate = false; changed = true; }
+    if (changed) publish();
+    return resp;
+  }
+
+  // ── Cross-task memory (island "Memory" section) ─────────────
+  const memoryStore = typeof PrivSightMemory !== 'undefined' ? PrivSightMemory : null;
+
+  async function refreshMemoryUi() {
+    if (!memoryStore) return;
+    const [items, on] = await Promise.all([memoryStore.list(), memoryStore.isEnabled()]);
+    ui.memory = { on, items: items.slice(-20).reverse().map((e) => ({ id: e.id, kind: e.kind, text: e.text })) };
+    publish();
+  }
+
+  async function handleMemoryMessage(message) {
+    if (!memoryStore) return;
+    if (message.op === 'remove' && message.id) await memoryStore.remove(String(message.id));
+    if (message.op === 'clear') await memoryStore.clear();
+    if (message.op === 'toggle') await memoryStore.setEnabled(Boolean(message.on));
+    await refreshMemoryUi();
+  }
 
   function openPage(target, tab) {
     if (target === 'dashboard') {
@@ -578,6 +631,9 @@
   async function unlockPage(r) {
     applySessionMessage({ type: 'AGENT_IDLE' });
     await unlockTab(r.tabId);
+    // Multi-tab tasks: the other agent tabs stay open for the user, unlocked
+    const others = [r.startTabId, ...Object.values(r.tabs || {})].filter((id) => id != null && id !== r.tabId);
+    await Promise.all([...new Set(others)].map((id) => unlockTab(id)));
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -600,6 +656,12 @@
     // The agent continues in the new tab (the island is on every tab already)
     r.tabId = newTab.id;
     ui.tabId = newTab.id;
+    if (action?.tab) {
+      // Multi-tab task: remember which label this tab carries
+      r.tabs[action.tab] = newTab.id;
+      r.activeTab = action.tab;
+      groupAgentTabs(r);
+    }
     publish();
 
     await waitForTabReady(newTab.id);
@@ -607,6 +669,44 @@
     applySessionMessage({ type: 'SESSION_UPDATE', data: { tabId: newTab.id } });
     await lockPage(r);
     return { ok: true, navigated: true, tabId: newTab.id, actionType: 'NEW_TAB' };
+  }
+
+  /** Multi-tab tasks: keep the agent's tabs together in one "PrivSight" group. */
+  async function groupAgentTabs(r) {
+    try {
+      const ids = [r.startTabId, ...Object.values(r.tabs)].filter((id) => id != null);
+      const groupId = await chrome.tabs.group(r.groupId != null ? { groupId: r.groupId, tabIds: ids } : { tabIds: ids });
+      if (r.groupId == null && chrome.tabGroups) {
+        await chrome.tabGroups.update(groupId, { title: 'PrivSight', color: 'purple', collapsed: false });
+      }
+      r.groupId = groupId;
+    } catch (err) {
+      console.warn('[PrivSight Runner] Could not group agent tabs:', err?.message || err);
+    }
+  }
+
+  async function executeSwitchTabAction(r, action) {
+    const label = action?.tab ? String(action.tab) : '';
+    const targetId = label === 'main' ? r.startTabId : r.tabs[label];
+    const target = targetId != null ? await tabGet(targetId) : null;
+    // Whatever happens, report the requested label so the plan moves on
+    r.activeTab = label || r.activeTab;
+    if (!target?.id) {
+      // The user closed that tab: keep working in the current one
+      addMessage('agent', `The ${label} tab was closed, so I'll continue in this tab.`, 'error');
+      delete r.tabs[label];
+      return { ok: false, tabId: r.tabId, actionType: 'SWITCH_TAB' };
+    }
+    if (r.tabId && r.tabId !== target.id) await unlockTab(r.tabId);
+    await chrome.tabs.update(target.id, { active: true });
+    r.tabId = target.id;
+    ui.tabId = target.id;
+    publish();
+    await waitForTabReady(target.id);
+    applySessionMessage({ type: 'AGENT_WORKING', tabId: target.id });
+    applySessionMessage({ type: 'SESSION_UPDATE', data: { tabId: target.id } });
+    await lockPage(r);
+    return { ok: true, navigated: true, tabId: target.id, actionType: 'SWITCH_TAB' };
   }
 
   async function executeHistoryAction(r, direction) {
@@ -688,7 +788,8 @@
     const backendTask = withChatContext(prompt);
 
     AgentBackendClient.resetRequestTimer();
-    const r = { sessionId, tabId: tab.id, aborted: false, userResumeResolver: null };
+    // tabs: label -> tabId for multi-tab tasks; activeTab is reported with each capture
+    const r = { sessionId, tabId: tab.id, startTabId: tab.id, startUrl: tab.url, tabs: {}, activeTab: null, groupId: null, aborted: false, userResumeResolver: null };
     run = r;
 
     ui.tabId = tab.id;
@@ -697,6 +798,8 @@
     ui.ask = null;
     ui.status = 'Connecting';
     ui.stats = { found: 0, recognized: 0, removed: 0 };
+    ui.plan = null;
+    ui.pendingUpdate = false;
     addMessage('user', prompt);
 
     startKeepAlive();
@@ -881,13 +984,16 @@
           sanitizedScreenshotB64: capturedState.sanitized_screenshot_b64 || '',
           step: stepCount,
           changedSinceLastStep,
-          page: { url: capturedState.url, title: capturedState.title },
+          page: { url: capturedState.url, title: capturedState.title, tab: r.activeTab },
           discarded: discardedReason,
         };
+        if (stepCount === 0 && memoryStore) {
+          turnPayload.memories = await memoryStore.pick(taskGoal, capturedState.url || r.startUrl).catch(() => []);
+        }
         discardedReason = null;
 
         const agentT0 = performance.now();
-        let turnResponse = await AgentBackendClient.postTurn(turnPayload);
+        let turnResponse = applyTurnResponse(await AgentBackendClient.postTurn(turnPayload));
         if (r.aborted) break;
 
         // Screenshots and page text are sent only on request, against the same
@@ -898,11 +1004,11 @@
           if (turnResponse.type === 'READ_PAGE') {
             setStatus(`Step ${stepCount + 1}: reading the page`);
             const pageText = await readTabText(r);
-            turnResponse = await AgentBackendClient.postTaskPageText({ sessionId: r.sessionId, pageText });
+            turnResponse = applyTurnResponse(await AgentBackendClient.postTaskPageText({ sessionId: r.sessionId, pageText }));
           } else {
             const compactScreenshot = await compactScreenshotP;
             if (!compactScreenshot) throw new Error('The agent requested a screenshot, but the page capture did not produce one.');
-            turnResponse = await AgentBackendClient.postTaskScreenshot({
+            turnResponse = applyTurnResponse(await AgentBackendClient.postTaskScreenshot({
               sessionId: r.sessionId,
               task: backendTask,
               step: stepCount,
@@ -910,7 +1016,7 @@
               screenshotB64: compactScreenshot,
               precompressed: true,
               page: turnPayload.page,
-            });
+            }));
           }
         }
         if (r.aborted) break;
@@ -920,6 +1026,9 @@
           isComplete = true;
           endStatus = 'completed';
           addMessage('agent', turnResponse.text || turnResponse.summary || 'Task completed while keeping your sensitive data protected.');
+          if (memoryStore && turnResponse.remember) {
+            memoryStore.add(turnResponse.remember, r.startUrl).then(refreshMemoryUi).catch(() => {});
+          }
           break;
         }
 
@@ -953,6 +1062,9 @@
             break;
           case 'NEW_TAB':
             execResult = await executeNewTabAction(r, turnResponse);
+            break;
+          case 'SWITCH_TAB':
+            execResult = await executeSwitchTabAction(r, turnResponse);
             break;
           case 'NAVIGATE':
             execResult = await executeNavigateAction(r, turnResponse);

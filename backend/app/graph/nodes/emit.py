@@ -17,6 +17,16 @@ def emit(state: dict) -> dict:
     if action["type"] == "request_screenshot":
         update["screenshot_sigs"] = [*state.get("screenshot_sigs", []), state.get("page_sig")][-20:]
         update["screenshots_used"] = state.get("screenshots_used", 0) + 1
+    elif action["type"] in ("new_tab", "switch_tab"):
+        label = action.get("tab") or "main"
+        tabs = dict(state.get("tabs") or {})
+        tabs.setdefault(label, {"url": action.get("url") or "", "title": ""})
+        update["tabs"] = tabs
+        update["active_tab"] = label
+        # Treated like a navigation: the next observe compares URLs.
+        desc = describe_action(action, state)
+        update["last_action"] = {"type": action["type"], "submit": False, "desc": desc, "url": state.get("url"),
+                                 "page_sig": state.get("page_sig"), "hashes": element_hashes(state.get("elements", []))}
     elif action["type"] == "read_page":
         update["read_sigs"] = [*state.get("read_sigs", []), state.get("page_sig")][-20:]
     else:

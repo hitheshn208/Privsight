@@ -8,7 +8,7 @@ from ...prompts import ACTOR_SYSTEM, render_actor_context
 from ...schemas import AgentAction
 from ...tools import ACTION_TOOL_NAMES, TOOLS
 from ...vision import compress_image
-from ._common import advance_plan, append_memory, describe_action, loop_error, read_allowed, screenshot_allowed
+from ._common import append_memory, complete_todo, describe_action, loop_error, read_allowed, screenshot_allowed
 
 _ACTION_FIELDS = set(AgentAction.model_fields) - {"type"}
 # Text-only models (LLM_VISION=0) are never offered a screenshot.
@@ -103,7 +103,7 @@ def actor(state: dict, config: RunnableConfig) -> dict:
 
     args = call["arguments"]
     if args.get("subgoal_done"):
-        update["plan_idx"] = advance_plan(state)
+        update["plan"] = complete_todo(state, args.get("note"))
     if args.get("note"):
         update["memory"] = append_memory(state, str(args["note"]))
 

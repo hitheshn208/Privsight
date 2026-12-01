@@ -6,7 +6,7 @@ from langchain_core.runnables import RunnableConfig
 from ...config import MAX_PAGE_TEXT_CHARS
 from ...llm import add_usage, call_json
 from ...prompts import READER_SCHEMA, READER_SYSTEM, _clip, short_url
-from ._common import advance_plan, append_journal, append_memory
+from ._common import append_journal, append_memory, complete_todo, current_todo
 
 
 def reader(state: dict, config: RunnableConfig) -> dict:
@@ -14,8 +14,8 @@ def reader(state: dict, config: RunnableConfig) -> dict:
     if not text:
         return {"journal": append_journal(state, "read page → no readable text")}
 
-    plan, idx = state.get("plan", []), state.get("plan_idx", 0)
-    subgoal = plan[idx]["goal"] if idx < len(plan) else state["task"]
+    todo = current_todo(state)
+    subgoal = todo["goal"] if todo else state["task"]
     messages = [
         {"role": "system", "content": READER_SYSTEM},
         {
@@ -35,7 +35,7 @@ def reader(state: dict, config: RunnableConfig) -> dict:
         "journal": append_journal(state, f"read page → {_clip(notes, 80) or 'nothing relevant'}"),
     }
     if data.get("subgoal_done"):
-        update["plan_idx"] = advance_plan(state)
+        update["plan"] = complete_todo(state, notes)
 
     answer = (data.get("answer") or "").strip()
     if answer:

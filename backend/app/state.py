@@ -1,9 +1,16 @@
 from typing import Literal, Optional, TypedDict
 
 
-class PlanStep(TypedDict):
+class TodoItem(TypedDict):
+    id: int
     goal: str
     done_when: str
+    kind: Literal["navigate", "search", "act", "read", "compare", "user"]
+    status: Literal["pending", "done", "skipped"]
+    tab: Optional[str]
+    url: Optional[str]
+    depends_on: list[int]
+    result: Optional[str]
 
 
 class AgentState(TypedDict, total=False):
@@ -21,8 +28,16 @@ class AgentState(TypedDict, total=False):
     # Why the extension skipped the last action (page changed first), or None.
     discarded: Optional[str]
 
-    plan: list[PlanStep]
-    plan_idx: int
+    plan: list[TodoItem]             # the todo list; the current item is derived, see current_todo()
+    preferences: list[str]           # lasting user preferences the planner spotted in the task
+    goal_change: Optional[str]       # user's mid-task instruction, consumed by the replanner
+    task_history: list[str]          # earlier versions of `task`
+    auto_reads: list[str]            # "todo_id|url" already read without an actor call
+    long_memory: list[str]           # cross-task memories the extension sent with `start`
+
+    # Multi-tab: label -> {url, title}; "main" is the tab the task started in.
+    tabs: dict
+    active_tab: str
     start_url: Optional[str]
     memory: list[str]
     journal: list[str]
@@ -45,4 +60,5 @@ class AgentState(TypedDict, total=False):
 
     pending_action: Optional[dict]
     summary: Optional[str]
+    remember: list[str]              # cross-task memory entries, set by finish
     usage: dict

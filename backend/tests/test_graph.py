@@ -18,19 +18,22 @@ actor_mod = importlib.import_module("app.graph.nodes.actor")
 planner_mod = importlib.import_module("app.graph.nodes.planner")
 reader_mod = importlib.import_module("app.graph.nodes.reader")
 replanner_mod = importlib.import_module("app.graph.nodes.replanner")
+compare_mod = importlib.import_module("app.graph.nodes.compare")
 
 USAGE = {"prompt": 100, "completion": 10, "cached": 0}
 
 
 class FakeLLM:
-    def __init__(self, actions=(), plan=None, start_url=None, reader=None, replans=()):
+    def __init__(self, actions=(), plan=None, start_url=None, reader=None, replans=(), compare=None):
         self.actions = list(actions)
         self.plan = plan or [{"goal": "do the task", "done_when": "done"}]
         self.start_url = start_url
         self.reader_out = reader
         self.replans = list(replans)
+        self.compare_out = compare
         self.actor_calls = []  # messages sent to the actor
-        self.counts = {"planner": 0, "reader": 0, "replanner": 0}
+        self.json_calls = []   # (name, messages) for planner / reader / replanner / compare
+        self.counts = {"planner": 0, "reader": 0, "replanner": 0, "compare": 0}
 
     def call_tools(self, messages, tools, *, node, meta=None):
         self.actor_calls.append(messages)
@@ -39,6 +42,9 @@ class FakeLLM:
 
     def call_json(self, role, messages, schema, *, name, meta=None):
         self.counts[name] += 1
+        self.json_calls.append((name, messages))
+        if name == "compare":
+            return {"answer": self.compare_out or ""}, USAGE
         if name == "planner":
             return {"plan": self.plan, "start_url": self.start_url}, USAGE
         if name == "reader":
@@ -51,7 +57,7 @@ def fake(monkeypatch):
     def install(**kwargs):
         llm = FakeLLM(**kwargs)
         monkeypatch.setattr(actor_mod, "call_tools", llm.call_tools)
-        for mod in (planner_mod, reader_mod, replanner_mod):
+        for mod in (planner_mod, reader_mod, replanner_mod, compare_mod):
             monkeypatch.setattr(mod, "call_json", llm.call_json)
         graph, saver = build_graph(MemorySaver())
         monkeypatch.setattr(main, "agent_graph", graph)
@@ -113,7 +119,8 @@ def test_first_turn_uses_parallel_actor_with_planner_plan(fake):
     assert llm.counts["planner"] == 1 and len(llm.actor_calls) == 1
     state = graph.get_state({"configurable": {"thread_id": "s1"}}).values
     assert [p["goal"] for p in state["plan"]] == ["search", "open result"]
-    assert state["plan_idx"] == 0  # subgoal_done referred to the provisional plan
+    # subgoal_done referred to the provisional plan, so no real todo is done.
+    assert all(p["status"] == "pending" for p in state["plan"])
     assert state["memory"] == ["remember me"]
     assert state["usage"]["calls"] == 2
 

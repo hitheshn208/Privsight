@@ -26,6 +26,10 @@ def describe_action(action: dict, state: dict) -> str:
         return f"open {short_url(action.get('url'))}"
     if kind == "go_back":
         return "go back"
+    if kind == "new_tab":
+        return f"open tab {action.get('tab')} at {short_url(action.get('url'))}"
+    if kind == "switch_tab":
+        return f"switch to tab {action.get('tab')}"
     if kind == "request_user_input":
         return "asked user to complete the form"
     return kind
@@ -43,8 +47,6 @@ def append_memory(state: dict, note: str | None) -> list[str]:
     return memory[-MAX_MEMORY_NOTES:]
 
 
-def advance_plan(state: dict) -> int:
-    return min(state.get("plan_idx", 0) + 1, len(state.get("plan", [])))
 
 
 def fingerprint(state: dict, desc: str) -> str:
@@ -89,9 +91,105 @@ def screenshot_allowed(state: dict) -> bool:
     )
 
 
-def clean_plan(raw) -> list[dict]:
-    plan = []
+TODO_KINDS = ("navigate", "search", "act", "read", "compare", "user")
+MAX_TODOS = 7
+_FINISHED = ("done", "skipped")
+
+
+def _tab_label(raw) -> str | None:
+    label = "".join(ch for ch in str(raw or "").strip().lower() if ch.isalnum() or ch in "-_")[:20]
+    return label or None
+
+
+def _todo_url(raw) -> str | None:
+    url = str(raw or "").strip()
+    return url[:300] if url.startswith(("http://", "https://")) else None
+
+
+def clean_plan(raw, start_id: int = 1, known_ids: dict | None = None) -> list[dict]:
+    """Normalise the planner's todo list. Ids are renumbered from start_id;
+    depends_on may only point at earlier items (no cycles) or at `known_ids`
+    (raw id -> kept id, for items carried over from an older plan)."""
+    known_ids = dict(known_ids or {})
+    plan: list[dict] = []
+    id_map: dict = {}
     for step in raw or []:
-        if isinstance(step, dict) and str(step.get("goal", "")).strip():
-            plan.append({"goal": _clip(step["goal"], 120), "done_when": _clip(step.get("done_when") or "done", 120)})
-    return plan[:5]
+        if len(plan) >= MAX_TODOS:
+            break
+        if not isinstance(step, dict) or not str(step.get("goal", "")).strip():
+            continue
+        new_id = start_id + len(plan)
+        deps = []
+        for dep in step.get("depends_on") or []:
+            target = id_map.get(dep, known_ids.get(dep))
+            if target is not None and target != new_id and target not in deps:
+                deps.append(target)
+        kind = str(step.get("kind") or "act").strip().lower()
+        plan.append({
+            "id": new_id,
+            "goal": _clip(step["goal"], 120),
+            "done_when": _clip(step.get("done_when") or "done", 120),
+            "kind": kind if kind in TODO_KINDS else "act",
+            "status": "pending",
+            "tab": _tab_label(step.get("tab")),
+            "url": _todo_url(step.get("url")),
+            "depends_on": deps,
+            "result": None,
+        })
+        if step.get("id") is not None:
+            id_map[step["id"]] = new_id
+    return plan
+
+
+def merge_plan(old_plan: list[dict], raw_new) -> list[dict]:
+    """Keep finished todos (and their results), replace the rest with the
+    new raw items. Kept items are renumbered 1..k and new ones follow."""
+    kept, id_map = [], {}
+    for item in old_plan or []:
+        if item.get("status") == "done":
+            new_id = len(kept) + 1
+            id_map[item["id"]] = new_id
+            kept.append({**item, "id": new_id, "depends_on": [id_map[d] for d in item.get("depends_on", []) if d in id_map]})
+    return kept + clean_plan(raw_new, start_id=len(kept) + 1, known_ids=id_map)[: MAX_TODOS - len(kept)]
+
+
+def current_index(plan: list[dict]) -> int | None:
+    """First unfinished todo whose dependencies are all finished."""
+    # .get: plans saved before todo ids existed have no id / status
+    finished = {item.get("id") for item in plan if item.get("status") in _FINISHED}
+    first_open = None
+    for i, item in enumerate(plan):
+        if item.get("status") in _FINISHED:
+            continue
+        if first_open is None:
+            first_open = i
+        if all(dep in finished for dep in item.get("depends_on", [])):
+            return i
+    return first_open
+
+
+def current_todo(state: dict) -> dict | None:
+    plan = state.get("plan") or []
+    idx = current_index(plan)
+    return plan[idx] if idx is not None else None
+
+
+def complete_todo(state: dict, result: str | None = None) -> list[dict]:
+    """Mark the current todo done, keeping what it found as its result."""
+    plan = [dict(item) for item in state.get("plan") or []]
+    idx = current_index(plan)
+    if idx is not None:
+        plan[idx]["status"] = "done"
+        plan[idx]["result"] = _clip(result, 120) if result else plan[idx].get("result")
+    return plan
+
+
+def todo_view(plan: list[dict] | None) -> list[dict]:
+    """What the client renders: the current todo is reported as active."""
+    plan = plan or []
+    idx = current_index(plan)
+    view = []
+    for i, item in enumerate(plan):
+        status = "active" if i == idx else item.get("status", "pending")
+        view.append({k: item.get(k) for k in ("id", "goal", "kind", "tab", "result")} | {"status": status})
+    return view

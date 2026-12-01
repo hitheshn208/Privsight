@@ -184,6 +184,7 @@
       type_text:           'TYPE',
       scroll:              'SCROLL',
       new_tab:             'NEW_TAB',
+      switch_tab:          'SWITCH_TAB',
       open_url:            'NAVIGATE',
       go_back:             'GO_BACK',
       read_page:           'READ_PAGE',
@@ -204,12 +205,17 @@
       element_id:  action.target_id != null ? String(action.target_id) : null,
       text:        action.text   || action.message || action.prompt || action.question || raw.summary || null,
       url:         action.url    || null,
+      tab:         action.tab    || null,
       direction:   action.direction || null,
       submit:      Boolean(action.submit),
       reasoning:   action.reason || action.summary || action.reasoning || raw.summary || null,
       is_complete: isComplete,
       is_failed:   isFailed,
       summary:     raw.summary   || action.summary || null,
+      // Live todo list from the planner: [{id, goal, kind, status, tab, result}]
+      plan:        Array.isArray(raw.plan) ? raw.plan : null,
+      // Cross-task memory entries to save (final reply only).
+      remember:    Array.isArray(raw.remember) ? raw.remember : null,
       _raw:        raw,
     };
   }
@@ -313,6 +319,12 @@
         const startedAt = Date.now();
         const seq = ++this._seq;
         payload = { ...payload, seq };
+        // A goal change typed mid-task rides on the next request (only one
+        // request is ever in flight, so it can't be sent on its own).
+        if (payload.type !== 'start' && this.pendingTaskUpdate) {
+          payload.task_update = this.pendingTaskUpdate;
+          this.pendingTaskUpdate = null;
+        }
         const body = JSON.stringify(payload);
         const report = (response, error) => reportExchange({ payload, bytes: body.length, response, error, startedAt });
         this._pending = {
@@ -361,6 +373,19 @@
     onExchange: null,
     compressScreenshot,
 
+    // Queue a mid-task goal change; returns false when no task is running.
+    queueTaskUpdate(text) {
+      const clean = String(text || '').trim();
+      if (!clean || !_activeWsSession) return false;
+      const prev = _activeWsSession.pendingTaskUpdate;
+      _activeWsSession.pendingTaskUpdate = prev ? `${prev}; ${clean}` : clean;
+      return true;
+    },
+
+    hasPendingTaskUpdate() {
+      return Boolean(_activeWsSession && _activeWsSession.pendingTaskUpdate);
+    },
+
     resetRequestTimer() {
       if (_activeWsSession) { _activeWsSession.stop(); _activeWsSession = null; }
     },
@@ -385,20 +410,24 @@
         elements,
         changed_since_last_step: changedSinceLastStep || [],
         screenshot_available:    Boolean(screenshotAvailable),
+        // Agent tab label (multi-tab tasks); null for the starting tab.
+        tab:                     page.tab || null,
       };
       // Images leave the extension only in response to request_screenshot.
       if (screenshotB64) snapshot.screenshot_b64 = screenshotB64;
       return snapshot;
     },
 
-    async postTaskStart({ sessionId, task, elements, screenshotAvailable, page }) {
+    async postTaskStart({ sessionId, task, elements, screenshotAvailable, page, memories }) {
       if (!sessionId) throw new Error('postTaskStart: sessionId is required');
       if (_activeWsSession) { _activeWsSession.stop(); _activeWsSession = null; }
       const session = new AgentWebSocketSession(sessionId, task || '');
       await session.connect();
       _activeWsSession = session;
       const snapshot = this.buildSnapshot(sessionId, 0, elements || [], [], screenshotAvailable !== false, null, page);
-      const raw = await session.sendAndReceive({ type: 'start', session_id: String(sessionId), task: String(task || ''), snapshot });
+      const message = { type: 'start', session_id: String(sessionId), task: String(task || ''), snapshot };
+      if (Array.isArray(memories) && memories.length) message.memories = memories.slice(0, 5).map(String);
+      const raw = await session.sendAndReceive(message);
       return normaliseBackendResponse(raw);
     },
 
@@ -456,13 +485,13 @@
       }));
     },
 
-    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page, discarded }) {
+    async postTurn({ sessionId, taskGoal, sanitizedDom, sanitizedScreenshotB64, step, changedSinceLastStep, page, discarded, memories }) {
       if (!sessionId) throw new Error('postTurn: sessionId is required');
       const elements = this.toBackendElements(sanitizedDom);
       const stepIndex = typeof step === 'number' ? step : 0;
       const screenshotAvailable = Boolean(sanitizedScreenshotB64);
       if (stepIndex === 0) {
-        return this.postTaskStart({ sessionId, task: taskGoal || '', elements, screenshotAvailable, page });
+        return this.postTaskStart({ sessionId, task: taskGoal || '', elements, screenshotAvailable, page, memories });
       } else {
         return this.postTaskStep({ sessionId, task: taskGoal || '', step: stepIndex, elements, changedSinceLastStep: changedSinceLastStep || [], screenshotAvailable, page, discarded });
       }

@@ -10,6 +10,8 @@ via config["configurable"] so they're never written to the checkpoint.
              ├─ reader ───┤
              ├─ replanner ┼─► actor ─► emit ─► END
              ├─ request_vision ───────► emit
+             ├─ todo_step ────────────► emit   (read_page / new_tab / switch_tab, no LLM)
+             ├─ compare ──────────────► finish (combines todo results)
              ├─ actor
              └─ finish ─► END          (planner/reader/replanner/actor may
                                          also go straight to emit or finish)
@@ -23,8 +25,8 @@ from langgraph.graph import END, StateGraph
 
 from ..config import REDIS_URL, SESSION_TTL_MINUTES, USE_REDIS
 from ..state import AgentState
-from .nodes import actor, emit, finish, observe, planner, reader, replanner, request_vision
-from .router import route_after_observe, route_after_plan, route_to_action
+from .nodes import actor, compare, emit, finish, observe, planner, reader, replanner, request_vision, todo_step
+from .router import route_after_observe, route_after_plan, route_after_todo_step, route_to_action
 
 log = logging.getLogger("privsight")
 
@@ -32,7 +34,7 @@ log = logging.getLogger("privsight")
 # process lifetime.
 _redis_stack = ExitStack()
 
-_TO_ACTION = {"emit": "emit", "actor": "actor", "finish": "finish"}
+_TO_ACTION = {"emit": "emit", "actor": "actor", "finish": "finish", "todo_step": "todo_step", "compare": "compare"}
 
 
 def _make_checkpointer():
@@ -61,6 +63,8 @@ def build_graph(checkpointer=None):
     graph.add_node("replanner", replanner)
     graph.add_node("request_vision", request_vision)
     graph.add_node("actor", actor)
+    graph.add_node("todo_step", todo_step)
+    graph.add_node("compare", compare)
     graph.add_node("emit", emit)
     graph.add_node("finish", finish)
 
@@ -68,9 +72,10 @@ def build_graph(checkpointer=None):
     graph.add_conditional_edges(
         "observe",
         route_after_observe,
-        {n: n for n in ("finish", "reader", "planner", "replanner", "request_vision", "actor")},
+        {n: n for n in ("finish", "reader", "planner", "replanner", "request_vision", "actor", "todo_step", "compare")},
     )
-    for node in ("reader", "actor"):
+    graph.add_conditional_edges("todo_step", route_after_todo_step, {"emit": "emit", "actor": "actor"})
+    for node in ("reader", "actor", "compare"):
         graph.add_conditional_edges(node, route_to_action, _TO_ACTION)
     for node in ("planner", "replanner"):
         graph.add_conditional_edges(node, route_after_plan, {**_TO_ACTION, "request_vision": "request_vision"})
