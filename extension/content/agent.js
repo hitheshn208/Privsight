@@ -66,8 +66,10 @@
   // locked: the user can drag the working robot or press its stop button.
   const ISLAND_ID = 'privsight-island';
   function isIslandEvent(e) {
-    const island = document.getElementById(ISLAND_ID);
-    return Boolean(island && typeof e.composedPath === 'function' && e.composedPath().includes(island));
+    // The island and the save-login prompt stay usable while the page is locked
+    if (typeof e.composedPath !== 'function') return false;
+    const path = e.composedPath();
+    return [ISLAND_ID, 'privsight-save-host'].some((id) => { const el = document.getElementById(id); return Boolean(el && path.includes(el)); });
   }
 
   /** Inserts the overlay host just below the island so the island stays on top. */
@@ -458,7 +460,7 @@
   // The floating island is hidden too: the screenshot shows only the page.
   function hideOverlayForCapture() {
     const h = overlayRoot?.host || document.getElementById('privsight-overlay');
-    [h, document.getElementById(ISLAND_ID)].forEach((el) => {
+    [h, document.getElementById(ISLAND_ID), document.getElementById('privsight-cred-host'), document.getElementById('privsight-save-host')].forEach((el) => {
       if (!el) return;
       el.style.setProperty('visibility', 'hidden', 'important');
       el.style.setProperty('opacity',    '0',       'important');
@@ -467,7 +469,7 @@
 
   function showOverlayAfterCapture() {
     const h = overlayRoot?.host || document.getElementById('privsight-overlay');
-    [h, document.getElementById(ISLAND_ID)].forEach((el) => {
+    [h, document.getElementById(ISLAND_ID), document.getElementById('privsight-cred-host'), document.getElementById('privsight-save-host')].forEach((el) => {
       if (!el) return;
       el.style.setProperty('visibility', 'visible', 'important');
       el.style.setProperty('opacity',    '1',       'important');
@@ -537,46 +539,54 @@
     return redactorInstance;
   }
 
-  // ─── User profile → redaction ────────────────────────────
-  // The autofill profile in chrome.storage.local (edited on profile/profile.html,
-  // also read by pii-autofill.js) is the single source of truth for the user's
-  // own data. Its values are compiled once into matchers and masked by
-  // redactor.js wherever they appear. Read locally only; never sent anywhere.
-  const PROFILE_SCHEMA = globalThis.PrivSightPIISchema;
-  let profileMatcher; // undefined = not loaded yet, null = nothing to match
+  // ─── Saved logins → redaction ────────────────────────────
+  // The usernames / passwords saved for THIS site (profile/profile.html) are
+  // masked wherever they appear on its pages ("Signed in as jdoe"), so they
+  // never reach the AI. The background worker only returns this origin's
+  // values; they are compiled into a matcher here and never logged or stored.
+  const PS_CONFIG = globalThis.PrivSightConfig;
+  let credentialMatcher; // undefined = not loaded yet, null = nothing to match
 
-  function loadProfileMatcher() {
-    if (profileMatcher !== undefined) return Promise.resolve(profileMatcher);
-    if (!PROFILE_SCHEMA || !chrome.storage?.local ||
-        typeof DOMRedactor === 'undefined' || typeof DOMRedactor.compileProfile !== 'function') {
+  function loadCredentialMatcher() {
+    if (credentialMatcher !== undefined) return Promise.resolve(credentialMatcher);
+    if (typeof DOMRedactor === 'undefined' || typeof DOMRedactor.compileProfile !== 'function') {
       return Promise.resolve(null);
     }
-    const key = PROFILE_SCHEMA.storageKeys.profile;
     return new Promise((resolve) => {
-      chrome.storage.local.get(key, (items) => {
-        if (chrome.runtime.lastError) { resolve(null); return; } // retry next capture
-        const profile = items?.[key] && typeof items[key] === 'object' ? items[key] : {};
-        profileMatcher = DOMRedactor.compileProfile(profile, {
-          skipKeys: PROFILE_SCHEMA.redactExemptKeys,
-          nameKeys: Object.keys(profile).filter(PROFILE_SCHEMA.isNameKey),
+      try {
+        chrome.runtime.sendMessage({ type: 'CRED_MASK_VALUES' }, (resp) => {
+          if (chrome.runtime.lastError || !resp?.ok) { resolve(null); return; } // retry next capture
+          const values = {};
+          (resp.values || []).forEach((v, i) => { values[i % 2 === 0 ? `username${i}` : `password${i}`] = v; });
+          credentialMatcher = DOMRedactor.compileProfile(values, {});
+          resolve(credentialMatcher);
         });
-        resolve(profileMatcher);
-      });
+      } catch (_) {
+        resolve(null);
+      }
     });
   }
 
-  // Profile edits apply on the next capture without reloading the tab
+  // Saved-login edits apply on the next capture without reloading the tab
   chrome.storage?.onChanged?.addListener((changes, area) => {
-    if (area === 'local' && PROFILE_SCHEMA && PROFILE_SCHEMA.storageKeys.profile in changes) {
-      profileMatcher = undefined;
+    if (area === 'local' && PS_CONFIG && PS_CONFIG.storageKeys.credentials in changes) {
+      credentialMatcher = undefined;
     }
   });
 
-  /** Logs which profile KEYS were masked (e.g. "fullName×2") — never the values. */
-  function logProfileMatches(matches) {
-    const entries = Object.entries(matches || {});
-    if (!entries.length) return;
-    console.debug(`[PrivSight] Profile values masked: ${entries.map(([k, n]) => `${k}×${n}`).join(', ')}`);
+  /** The address with this site's saved usernames / passwords masked; unchanged when there are none. */
+  function maskCredentialsInUrl(href, matcher) {
+    if (!matcher || !matcher.value) return href;
+    let text = href;
+    try { text = decodeURIComponent(href); } catch (_) { /* keep the raw address */ }
+    const masked = text.replace(new RegExp(matcher.value.source, matcher.value.flags), '[REDACTED]');
+    return masked === text ? href : masked;
+  }
+
+  /** Logs how many saved-login values were masked — never the values. */
+  function logCredentialMatches(matches) {
+    const count = Object.values(matches || {}).reduce((n, x) => n + x, 0);
+    if (count) console.debug(`[PrivSight] Saved-login values masked: ${count}`);
   }
 
   // ─── Local PII Engine (offscreen NER + rules, see offscreen/ner.js) ─────
@@ -587,7 +597,7 @@
   const PII_MAX_CHARS = 12000;
   const PII_BLOCK_TAGS = /^(?:P|DIV|LI|TD|TH|DT|DD|H[1-6]|SECTION|ARTICLE|HEADER|FOOTER|MAIN|ASIDE|NAV|FORM|FIELDSET|LABEL|BLOCKQUOTE|PRE|TR|UL|OL|FIGCAPTION|BUTTON|BODY)$/;
   const PII_SKIP_TAGS = /^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG)$/;
-  const PII_UI_SELECTOR = '#privsight-overlay, #privsight-hint-container, #privsight-island, #privsight-guard-host, .privsight-shell, .llm-hint-badge';
+  const PII_UI_SELECTOR = '#privsight-overlay, #privsight-hint-container, #privsight-island, #privsight-guard-host, #privsight-cred-host, #privsight-save-host, .privsight-shell, .llm-hint-badge';
 
   /** Text of the viewport (± one screen, in case the agent scrolls), grouped by block element. */
   function collectVisibleSegments() {
@@ -757,11 +767,11 @@
       try {
         const [extraTerms, profile] = await Promise.all([
           getPiiTerms(collectVisibleSegments()),
-          loadProfileMatcher(),
+          loadCredentialMatcher(),
         ]);
         const redactResult = redactor.redactLiveDOM(document.body || document.documentElement, { extraTerms, profile });
         undoList = redactResult.undoList || [];
-        logProfileMatches(redactResult.profileMatches);
+        logCredentialMatches(redactResult.profileMatches);
         const s = redactResult.stats || {};
         let sensitiveCount = 0;
         const breakdown = {};
@@ -791,7 +801,7 @@
     const vpHeight = window.innerHeight || document.documentElement.clientHeight;
 
     const orgElements = Array.from(document.querySelectorAll(CONFIG.selectors)).filter((el) => {
-      if (el.closest('#privsight-overlay, #privsight-hint-container, #privsight-island, #privsight-guard-host')) return false;
+      if (el.closest('#privsight-overlay, #privsight-hint-container, #privsight-island, #privsight-guard-host, #privsight-cred-host, #privsight-save-host')) return false;
       const rect = el.getBoundingClientRect();
       const style = window.getComputedStyle(el);
 
@@ -1070,7 +1080,7 @@
     // 8. Return sanitized DOM and screenshot payload to send to backend.
     // Titles often carry the user's name ("John Doe – Profile"); same redaction as page text.
     const pageTitle = typeof DOMRedactor !== 'undefined' && typeof DOMRedactor.redactString === 'function'
-      ? DOMRedactor.redactString(document.title || '', null, null, await loadProfileMatcher())
+      ? DOMRedactor.redactString(document.title || '', null, null, await loadCredentialMatcher())
       : (document.title || '');
 
     // Remember each element as it is now (the live DOM is restored by this
@@ -1080,7 +1090,8 @@
     currentSnapshotId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
     return {
-      url: location.href,
+      // Saved usernames / passwords can sit in an address too (github.com/<user>)
+      url: maskCredentialsInUrl(location.href, await loadCredentialMatcher()),
       title: pageTitle,
       snapshot_id: currentSnapshotId,
       sanitized_dom: sanitizedDom,
@@ -1326,7 +1337,7 @@
       };
       const isOurs = (node) => {
         const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
-        return !!(el && el.closest && el.closest('#privsight-overlay, #privsight-hint-container, #privsight-island'));
+        return !!(el && el.closest && el.closest('#privsight-overlay, #privsight-hint-container, #privsight-island, #privsight-cred-host, #privsight-save-host'));
       };
       const observer = new MutationObserver((records) => {
         if (records.some((r) => !isOurs(r.target))) arm();
@@ -1487,7 +1498,7 @@
     if (typeof DOMRedactor !== 'undefined' && typeof DOMRedactor.redactString === 'function') {
       const paragraphs = text.split(/\n{2,}/).filter((p) => /[A-Za-z0-9]/.test(p)).slice(0, PII_MAX_SEGMENTS);
       const terms = DOMRedactor.compileTerms ? DOMRedactor.compileTerms(await getPiiTerms(paragraphs)) : null;
-      text = DOMRedactor.redactString(text, null, terms, await loadProfileMatcher());
+      text = DOMRedactor.redactString(text, null, terms, await loadCredentialMatcher());
     }
     return text;
   }

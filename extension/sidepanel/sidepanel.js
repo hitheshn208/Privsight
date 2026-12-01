@@ -123,8 +123,6 @@
     resumeBtn:       $('ps-resume-btn'),
     cancelBtn:       $('ps-cancel-btn'),
     userPromptTitle: $('ps-user-prompt-title'),
-    autofillYesBtn:  $('ps-autofill-yes'),
-    autofillNoBtn:   $('ps-autofill-no'),
   };
 
   // ══════════════════════════════════════════════════════════════
@@ -406,54 +404,10 @@
     });
   }
 
-  /**
-   * Messages the page's autofill module; resolves null if it isn't there.
-   * Time-limited: agent.js keeps every message channel open (`return true`),
-   * so if autofill isn't running in the tab (e.g. a tab open before an
-   * extension reload) no reply would ever come and the pause would hang.
-   */
-  function sendAutofillMessage(tabId, type, timeoutMs = 1500) {
-    return new Promise((resolve) => {
-      if (!tabId) return resolve(null);
-      const timer = setTimeout(() => resolve(null), timeoutMs);
-      chrome.tabs.sendMessage(tabId, { type }, (response) => {
-        clearTimeout(timer);
-        resolve(chrome.runtime.lastError || !response?.ok ? null : response);
-      });
-    });
-  }
-
-  /** Swaps the prompt between the Yes/No autofill question and OK/Stop. */
-  function showAutofillQuestion(visible) {
-    const show = (node, on) => { if (node) node.style.display = on ? '' : 'none'; };
-    show(el.autofillYesBtn, visible);
-    show(el.autofillNoBtn, visible);
-    show(el.resumeBtn, !visible);
-    show(el.cancelBtn, !visible);
-    if (el.userPromptTitle) el.userPromptTitle.textContent = visible ? 'Autofill this page?' : 'Your input is needed';
-  }
-
-  /** Resolves 'yes' | 'no' from the prompt buttons (or 'ended' via `ended`). */
-  function askAutofill(ended) {
-    return new Promise((resolve) => {
-      const done = (answer) => {
-        el.autofillYesBtn?.removeEventListener('click', onYes);
-        el.autofillNoBtn?.removeEventListener('click', onNo);
-        resolve(answer);
-      };
-      const onYes = () => done('yes');
-      const onNo = () => done('no');
-      el.autofillYesBtn?.addEventListener('click', onYes);
-      el.autofillNoBtn?.addEventListener('click', onNo);
-      ended.then(() => done('ended'));
-    });
-  }
-
   async function pauseForHumanInput(instruction) {
     const tabId = activeTabId;
     updateAgentStatus('user_action');
     renderActivity(null);
-    if (tabId) chrome.tabs.sendMessage(tabId, { type: 'PAUSE_PII_AUTOFILL_FOR_HUMAN_INPUT' }, () => void chrome.runtime.lastError);
     await setUserInteractiveMode(true);
     isLoopPausedForUser = true;
     if (el.userPromptText) el.userPromptText.textContent = instruction;
@@ -467,36 +421,10 @@
     // Watch for the submit immediately; the user may submit without clicking OK.
     if (tabId) chrome.tabs.sendMessage(tabId, { type: 'ARM_HUMAN_SUBMIT' }, () => void chrome.runtime.lastError);
 
-    // Ask before filling anything from the profile on a page handed to the user.
-    // Only field names come back from the page, never profile values.
-    const offer = await sendAutofillMessage(tabId, 'PII_AUTOFILL_PREVIEW');
-    if (offer?.count > 0) {
-      if (el.userPromptText) {
-        el.userPromptText.textContent =
-          `PrivSight can fill ${offer.labels.join(', ')} on this page from your saved profile. ` +
-          'Passwords and one-time codes are never filled — you enter those yourself.';
-      }
-      showAutofillQuestion(true);
-      if (el.userPrompt) el.userPrompt.style.display = 'flex';
-
-      const answer = await askAutofill(resultPromise);
-      showAutofillQuestion(false);
-      if (answer === 'yes') {
-        const filled = await sendAutofillMessage(tabId, 'PII_AUTOFILL_CONSENT_FILL');
-        if (el.userPromptText) {
-          el.userPromptText.textContent = filled?.count
-            ? `Filled ${filled.labels.join(', ')} from your profile. Check it, enter anything else (like your password) on the page, then submit. PrivSight will resume after submission.`
-            : instruction;
-        }
-      } else if (el.userPromptText) {
-        el.userPromptText.textContent = instruction;
-      }
-    }
     if (el.userPrompt) el.userPrompt.style.display = 'flex';
 
     const result = await resultPromise;
     isLoopPausedForUser = false;
-    showAutofillQuestion(false);
     if (el.userPrompt) el.userPrompt.style.display = 'none';
     if (el.resumeBtn) {
       el.resumeBtn.textContent = 'OK';
@@ -506,7 +434,6 @@
     if (result === 'submitted') {
       await waitForTabReady(tabId).catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 500));
-      if (tabId) chrome.tabs.sendMessage(tabId, { type: 'RESUME_PII_AUTOFILL' }, () => void chrome.runtime.lastError);
       // Same-document (SPA) submits keep the old overlay, which is still in
       // interactive mode; switch it back before re-locking.
       await setUserInteractiveMode(false);
@@ -563,7 +490,7 @@
                 'content/faceRedaction.js',
                 'content/qrMask.js',
                 'content/pii-config.js',
-                'content/pii-autofill.js',
+                'content/credential-autofill.js',
                 'content/pii-guard.js',
                 'content/agent.js',
               ],
@@ -1424,7 +1351,7 @@
     chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html') });
   }
 
-  // Opens the autofill profile, offering the ID/bank toggle for the current site.
+  // Opens the saved-logins page for the current site.
   async function openProfile() {
     let site = '';
     try {

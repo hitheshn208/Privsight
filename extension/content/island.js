@@ -53,7 +53,7 @@
     close: icon('<path d="M18 6L6 18"/><path d="M6 6l12 12"/>', 14),
     stop: icon('<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>', 12),
     plus: icon('<path d="M12 5v14"/><path d="M5 12h14"/>', 15),
-    profile: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>', 14),
+    profile: icon('<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2L20 3"/><path d="M16 7l3 3"/><path d="M14 9l2 2"/>', 14),
     dashboard: icon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>', 14),
     shield: icon('<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/>', 12),
     dock: icon('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14 4v16"/>', 15),
@@ -154,9 +154,9 @@
       .stop:hover { background: #f43f5e; border-color: #f43f5e; }
 
       /* Pill: type a task */
-      .pill { width: var(--pill-w, ${PILL_W}px); display: flex; align-items: flex-end; gap: 8px; padding: 9px 9px 9px 10px; }
-      .pill .robot { width: 36px; height: 36px; margin-bottom: 1px; }
-      .pill textarea { margin-bottom: 6px; }
+      .pill { width: var(--pill-w, ${PILL_W}px); display: flex; align-items: center; gap: 8px; padding: 9px 9px 9px 10px; }
+      .pill .robot { width: 36px; height: 36px; }
+      .pill textarea { margin: 0; align-self: center; }
 
       /* Card: result / ask */
       .card { width: var(--card-w, ${CARD_W}px); display: flex; flex-direction: column; }
@@ -209,7 +209,7 @@
         transition: transform .12s, opacity .15s; }
       .send:hover { transform: scale(1.07); }
       .send:disabled { opacity: .3; cursor: default; transform: none; box-shadow: none; filter: grayscale(.4); }
-      .pill .tools { display: flex; align-items: center; gap: 1px; margin-bottom: 3px; }
+      .pill .tools { display: flex; align-items: center; gap: 1px; }
       .hint { padding: 0 16px 11px; font-size: 11px; color: #8a90b0; display: flex; align-items: center; gap: 5px; }
       .hint svg { color: var(--teal); }
 
@@ -268,7 +268,7 @@
         <textarea rows="1" placeholder="Ask PrivSight to do something on this page…" aria-label="Ask PrivSight"></textarea>
         <div class="tools">
           <button class="ib dock-btn" type="button" title="Open as side panel" aria-label="Open as side panel">${ICONS.dock}</button>
-          <button class="ib profile" type="button" title="Autofill profile" aria-label="Autofill profile">${ICONS.profile}</button>
+          <button class="ib profile" type="button" title="Saved logins" aria-label="Saved logins">${ICONS.profile}</button>
           <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
         </div>
@@ -282,7 +282,7 @@
           <span class="spacer"></span>
           <button class="ib new" type="button" title="New task" aria-label="New task">${ICONS.plus}</button>
           <button class="ib dock-btn" type="button" title="Open as side panel" aria-label="Open as side panel">${ICONS.dock}</button>
-          <button class="ib profile" type="button" title="Autofill profile" aria-label="Autofill profile">${ICONS.profile}</button>
+          <button class="ib profile" type="button" title="Saved logins" aria-label="Saved logins">${ICONS.profile}</button>
           <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
         </div>
@@ -304,7 +304,7 @@
           </div>
           <span class="spacer"></span>
           <button class="ib new" type="button" title="New task" aria-label="New task">${ICONS.plus}</button>
-          <button class="ib profile" type="button" title="Autofill profile" aria-label="Autofill profile">${ICONS.profile}</button>
+          <button class="ib profile" type="button" title="Saved logins" aria-label="Saved logins">${ICONS.profile}</button>
           <button class="ib dashboard" type="button" title="Privacy dashboard" aria-label="Privacy dashboard">${ICONS.dashboard}</button>
           <button class="ib float-btn" type="button" title="Float on the page" aria-label="Float on the page">${ICONS.float}</button>
           <button class="ib close" type="button" title="Hide PrivSight" aria-label="Hide PrivSight">${ICONS.close}</button>
@@ -443,9 +443,7 @@
     text.textContent = ask.text || '';
     textBox.append(title, text);
 
-    const buttons = ask.mode === 'autofill'
-      ? [['yes', 'Yes, autofill', true], ['no', "No, I'll type it", false]]
-      : [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
+    const buttons = [['ok', ask.waiting ? 'Waiting for page submission…' : ask.retry ? 'Try again' : 'OK', true], ['stop', 'Stop', false]];
     for (const [answer, label, primary] of buttons) {
       const btn = document.createElement('button');
       btn.type = 'button';

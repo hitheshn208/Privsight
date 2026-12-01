@@ -30,10 +30,11 @@
     'content/faceRedaction.js',
     'content/qrMask.js',
     'content/pii-config.js',
-    'content/pii-autofill.js',
+    'content/credential-autofill.js',
     'content/pii-guard.js',
     'content/agent.js',
     'content/island.js',
+    'content/credential-save.js',
   ];
 
   // ── Island UI state ─────────────────────────────────────────
@@ -442,68 +443,73 @@
     });
   }
 
-  /** Messages the page's autofill module; resolves null if it isn't there. */
-  async function sendAutofillMessage(tabId, type) {
-    const response = await sendToTab(tabId, { type }, 1500);
-    return response?.ok ? response : null;
+  // Saved-login auto-submits (content/credential-autofill.js), per tab. A login
+  // page counts as handled when its saved login was just submitted, even if
+  // that happened a moment before the agent started waiting for it.
+  const AUTO_SUBMIT_GRACE_MS = 8000;
+  const autoSubmits = new Map(); // tabId -> { at, page } (page = origin + path of the login form)
+
+  const pageKey = (url) => {
+    try { const u = new URL(url); return `${u.origin}${u.pathname}`; } catch (_) { return ''; }
+  };
+
+  function noteAutoSubmit(tabId, url) {
+    autoSubmits.set(tabId, { at: Date.now(), page: pageKey(url) });
+    const r = run;
+    if (r && r.tabId === tabId && r.userResumeResolver) r.userResumeResolver('submitted');
   }
 
-  /** Resolves 'yes' | 'no' from the island (or 'ended' when `ended` settles first). */
-  function askAutofill(r, ended) {
-    return new Promise((resolve) => {
-      r.askResolver = (answer) => {
-        r.askResolver = null;
-        resolve(answer);
-      };
-      ended.then(() => { if (r.askResolver) r.askResolver('ended'); });
-    });
+  /** A saved login was just submitted on this tab, from this same page. */
+  function recentlyAutoSubmitted(tabId, url) {
+    const last = autoSubmits.get(tabId);
+    return Boolean(last && Date.now() - last.at < AUTO_SUBMIT_GRACE_MS && last.page && last.page === pageKey(url));
+  }
+
+  /**
+   * After a form submit, give the page a moment to start leaving (up to 4 s),
+   * so the next capture shows the page that comes after the form, not the form.
+   * Same-page (SPA) submits just time out and carry on.
+   */
+  async function waitForSubmitNavigation(tabId, urlBefore) {
+    const until = Date.now() + 4000;
+    while (Date.now() < until) {
+      const tab = await tabGet(tabId);
+      if (!tab || tab.status === 'loading' || (tab.url && tab.url !== urlBefore)) break;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
   }
 
   async function pauseForHumanInput(r, instruction) {
     const tabId = r.tabId;
     const title = 'Your input is needed';
-    setStatus('Waiting for you');
-    sendToTab(tabId, { type: 'PAUSE_PII_AUTOFILL_FOR_HUMAN_INPUT' });
-    await setUserInteractiveMode(r, true);
+    const urlBefore = (await tabGet(tabId))?.url || '';
+    let result;
 
-    const resultPromise = waitForHumanFormSubmission(r, tabId);
-    // Watch for the submit immediately; the user may submit without pressing OK.
-    sendToTab(tabId, { type: 'ARM_HUMAN_SUBMIT' });
+    if (recentlyAutoSubmitted(tabId, urlBefore)) {
+      // The saved login for this site was filled and submitted already
+      autoSubmits.delete(tabId);
+      result = 'submitted';
+    } else {
+      setStatus('Waiting for you');
+      await setUserInteractiveMode(r, true);
 
-    // Ask before filling anything from the profile on a page handed to the user.
-    // Only field names come back from the page, never profile values.
-    const offer = await sendAutofillMessage(tabId, 'PII_AUTOFILL_PREVIEW');
-    if (offer?.count > 0 && !r.aborted) {
-      showAsk({
-        mode: 'autofill',
-        title: 'Autofill this page?',
-        text: `PrivSight can fill ${offer.labels.join(', ')} on this page from your saved profile. ` +
-          'Passwords and one-time codes are never filled — you enter those yourself.',
-      });
-      const answer = await askAutofill(r, resultPromise);
-      let text = instruction;
-      if (answer === 'yes') {
-        const filled = await sendAutofillMessage(tabId, 'PII_AUTOFILL_CONSENT_FILL');
-        if (filled?.count) {
-          text = `Filled ${filled.labels.join(', ')} from your profile. Check it, enter anything else (like your password) on the page, then submit. PrivSight will resume after submission.`;
-        }
+      const resultPromise = waitForHumanFormSubmission(r, tabId);
+      // Watch for the submit immediately; the user may submit without pressing OK.
+      sendToTab(tabId, { type: 'ARM_HUMAN_SUBMIT' });
+      if (!r.aborted) showAsk({ mode: 'input', title, text: instruction });
+
+      result = await resultPromise;
+      if (run === r && !r.aborted) {
+        ui.phase = 'working';
+        ui.ask = null;
+        publish();
       }
-      if (!r.aborted) showAsk({ mode: 'input', title, text });
-    } else if (!r.aborted) {
-      showAsk({ mode: 'input', title, text: instruction });
-    }
-
-    const result = await resultPromise;
-    if (run === r && !r.aborted) {
-      ui.phase = 'working';
-      ui.ask = null;
-      publish();
     }
 
     if (result === 'submitted') {
+      await waitForSubmitNavigation(tabId, urlBefore);
       await waitForTabReady(tabId).catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 500));
-      sendToTab(tabId, { type: 'RESUME_PII_AUTOFILL' });
       // Same-document (SPA) submits keep the old overlay in interactive mode
       await setUserInteractiveMode(r, false);
       await lockPage(r);
@@ -515,10 +521,6 @@
   function answerAsk(answer) {
     const r = run;
     if (!r || ui.phase !== 'ask' || !ui.ask) return;
-    if (ui.ask.mode === 'autofill') {
-      if (r.askResolver) r.askResolver(answer === 'yes' ? 'yes' : 'no');
-      return;
-    }
     if (answer === 'stop') {
       if (r.userResumeResolver) r.userResumeResolver('stop');
       return;
@@ -686,7 +688,7 @@
     const backendTask = withChatContext(prompt);
 
     AgentBackendClient.resetRequestTimer();
-    const r = { sessionId, tabId: tab.id, aborted: false, userResumeResolver: null, askResolver: null };
+    const r = { sessionId, tabId: tab.id, aborted: false, userResumeResolver: null };
     run = r;
 
     ui.tabId = tab.id;
@@ -1002,6 +1004,9 @@
       if (!r.cleanedUp) {
         await unlockPage(r);
         applySessionMessage({ type: 'SESSION_END' });
+        // Finished (done / failed / step limit): close this task's WebSocket now
+        // instead of leaving it open until the next prompt replaces it.
+        await AgentBackendClient.deleteSession(r.sessionId).catch(() => {});
       }
     } catch (error) {
       endStatus = r.aborted ? 'stopped' : 'error';
@@ -1058,7 +1063,6 @@
     stopKeepAlive();
     applySessionMessage({ type: 'SESSION_END' });
     if (r.userResumeResolver) r.userResumeResolver('cancel');
-    if (r.askResolver) r.askResolver('ended');
     AgentBackendClient.deleteSession(r.sessionId).catch(() => {});
     ui.phase = 'done';
     ui.ask = null;
@@ -1131,5 +1135,5 @@
     });
   }
 
-  global.PrivSightRunner = { toggleIsland, stopAgent };
+  global.PrivSightRunner = { toggleIsland, stopAgent, noteAutoSubmit };
 })(self);

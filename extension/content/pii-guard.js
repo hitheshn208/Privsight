@@ -8,9 +8,10 @@
  * [EMAIL_REDACTED] before sending.
  *
  * Detection runs entirely on-device: the extension's offscreen PII engine
- * (rules + checksums + NER, via PII_ANALYZE), exact matches of the user's own
- * saved profile values, and redactor.js's regex rules as a fallback. Nothing
- * is sent anywhere and no values are logged.
+ * (rules + checksums + NER, via PII_ANALYZE), the user's saved logins (the
+ * background worker reports which saved usernames / passwords appear in the
+ * text, without handing them to the page), and redactor.js's regex rules as a
+ * fallback. Nothing is sent anywhere and no values are logged.
  *
  * Single-line inputs are ignored on purpose: typing your email into an
  * "Email" field is intended, not a leak.
@@ -23,18 +24,17 @@
     try { window.__PRIVSIGHT_GUARD_CLEANUP__(); } catch (_) {}
   }
 
-  const SCHEMA = globalThis.PrivSightPIISchema;
+  const CONFIG = globalThis.PrivSightConfig;
   const Redactor = globalThis.DOMRedactor;
-  if (!SCHEMA || !chrome.runtime?.id) return;
+  if (!CONFIG || !chrome.runtime?.id) return;
 
-  const GUARD_KEY = SCHEMA.storageKeys.guard;
+  const GUARD_KEY = CONFIG.storageKeys.guard;
   const DEBOUNCE_MS = 600;
   const ENGINE_TIMEOUT_MS = 2500;
   const MAX_TEXT = 6000;
   const MIN_TEXT = 6;
 
   let enabled = true;
-  let profileMatcher = null;
   let field = null;                // the text box being watched
   let findings = [];               // [{ id, type, label, token, text, checked }]
   let scanSeq = 0;
@@ -93,29 +93,31 @@
     });
   }
 
-  function profileFindings(text) {
-    const out = [];
-    if (!profileMatcher) return out;
-    for (const [re, keys] of [[profileMatcher.value, profileMatcher.valueKeys], [profileMatcher.word, profileMatcher.wordKeys]]) {
-      if (!re) continue;
-      for (const m of text.matchAll(new RegExp(re.source, re.flags))) {
-        const key = keys[m.slice(1).findIndex((g) => g !== undefined)];
-        if (!key) continue;
-        const name = SCHEMA.keyToLabel(key);
-        out.push({
-          type: name.toUpperCase().replace(/\s+/g, '_'),
-          label: `${name.charAt(0).toUpperCase()}${name.slice(1)} (your profile)`,
-          text: m[0],
+  /** Saved usernames / passwords (any site) found in `text`; only substrings of `text` come back. */
+  function savedLoginFindings(text) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve([]), ENGINE_TIMEOUT_MS);
+      try {
+        chrome.runtime.sendMessage({ type: 'CRED_SCAN_TEXT', text }, (resp) => {
+          clearTimeout(timer);
+          if (chrome.runtime.lastError || !resp?.ok) return resolve([]);
+          resolve((resp.findings || []).map((f) => ({
+            type: f.kind === 'password' ? 'PASSWORD' : 'USERNAME',
+            label: `Saved ${f.kind} (${f.site})`,
+            text: f.text,
+          })));
         });
+      } catch (_) {
+        clearTimeout(timer);
+        resolve([]);
       }
-    }
-    return out;
+    });
   }
 
   async function detect(text) {
-    const engine = await askEngine(text);
+    const [engine, saved] = await Promise.all([askEngine(text), savedLoginFindings(text)]);
     const raw = [
-      ...profileFindings(text),
+      ...saved,
       ...(engine || []).map((e) => ({ type: e.type, text: cleanEntityText(e.text) })),
       // Regex rules only when the engine is unavailable (it already includes them)
       ...(engine ? [] : (Redactor?.findPII?.(text) || [])),
@@ -474,27 +476,20 @@
   listen(window, 'resize', reposition);
   listen(document, 'keydown', (e) => { if (e.key === 'Escape' && panelOpen) closePanel(); }, true);
 
-  // ── Settings + profile (same stored profile as autofill / redaction) ─────
+  // ── Settings (the guard on/off toggle on the saved-logins page) ─────
   function applySettings(items) {
     enabled = items?.[GUARD_KEY]?.enabled !== false;
-    const profile = items?.[SCHEMA.storageKeys.profile];
-    profileMatcher = profile && Redactor?.compileProfile
-      ? Redactor.compileProfile(profile, {
-        skipKeys: SCHEMA.redactExemptKeys,
-        nameKeys: Object.keys(profile).filter(SCHEMA.isNameKey),
-      })
-      : null;
     if (!enabled) hide();
     else if (field) scheduleScan(0);
   }
 
   const onStorage = (changes, area) => {
-    if (area !== 'local' || !(GUARD_KEY in changes || SCHEMA.storageKeys.profile in changes)) return;
-    chrome.storage.local.get([GUARD_KEY, SCHEMA.storageKeys.profile], applySettings);
+    if (area !== 'local' || !(GUARD_KEY in changes || CONFIG.storageKeys.credentials in changes)) return;
+    chrome.storage.local.get(GUARD_KEY, applySettings);
   };
   chrome.storage.onChanged.addListener(onStorage);
   cleanups.push(() => chrome.storage.onChanged.removeListener(onStorage));
-  chrome.storage.local.get([GUARD_KEY, SCHEMA.storageKeys.profile], applySettings);
+  chrome.storage.local.get(GUARD_KEY, applySettings);
 
   (document.documentElement || document.body).appendChild(host);
 

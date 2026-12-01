@@ -50,10 +50,11 @@
         "content/faceRedaction.js",
         "content/qrMask.js",
         "content/pii-config.js",
-        "content/pii-autofill.js",
+        "content/credential-autofill.js",
         "content/pii-guard.js",
         "content/agent.js",
-        "content/island.js"
+        "content/island.js",
+        "content/credential-save.js"
       ],
       "run_at": "document_end"
     }

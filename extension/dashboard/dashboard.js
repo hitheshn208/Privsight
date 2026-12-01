@@ -45,7 +45,7 @@
   ];
 
   const TYPE_LABELS = {
-    profile: 'Your saved profile values',
+    profile: 'Your saved logins',
     aadhaar: 'Aadhaar numbers',
     pan: 'PAN numbers',
     indianPassport: 'Passport numbers',

@@ -19,7 +19,7 @@
   const PREF_THEME = 'privsight-dashboard-theme';
 
   const TYPE_LABELS = {
-    profile: 'Profile values', aadhaar: 'Aadhaar', pan: 'PAN', indianPassport: 'Passport',
+    profile: 'Saved logins', aadhaar: 'Aadhaar', pan: 'PAN', indianPassport: 'Passport',
     ssn: 'SSN', vehicleRegistration: 'Vehicle reg.', creditCard: 'Card number', ifsc: 'IFSC',
     email: 'Email', phone: 'Phone', password: 'Password', apiKey: 'API key / secret',
     jwt: 'JWT', bearer: 'Bearer token', username: 'Username', entity: 'Name / org / place',
