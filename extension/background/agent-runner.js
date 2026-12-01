@@ -252,6 +252,9 @@
     return (
       msg.includes('back/forward cache') ||
       msg.includes('message channel is closed') ||
+      // Chrome's wording when the page unloads before the content script replies:
+      // "...but the message channel closed before a response was received"
+      msg.includes('message channel closed') ||
       msg.includes('Receiving end does not exist') ||
       msg.includes('Frame was removed') ||
       msg.includes('context invalidated')
@@ -357,7 +360,11 @@
           if (chrome.runtime.lastError) {
             const errMsg = chrome.runtime.lastError.message || '';
             if (isNavigationOrBfcacheError(errMsg) && attemptsLeft > 0) {
-              setTimeout(() => attempt(attemptsLeft - 1), 600);
+              // The page navigated mid-capture: wait for the new page to
+              // finish loading (not just a fixed delay), then capture it.
+              setTimeout(() => {
+                waitForTabReady(tab.id).catch(() => {}).then(() => attempt(attemptsLeft - 1));
+              }, 600);
               return;
             }
             reject(new Error('Content script communication error: ' + errMsg));
@@ -383,6 +390,14 @@
       chrome.tabs.sendMessage(tab.id, { type: 'EXECUTE_ACTION', action }, async (resp) => {
         if (chrome.runtime.lastError) {
           const errMsg = chrome.runtime.lastError.message || '';
+          if (errMsg.includes('Receiving end does not exist')) {
+            // The message never reached a page: the tab reloaded or navigated
+            // before the action ran, so nothing was done. Let the agent decide again.
+            await waitForTabReady(tab.id);
+            await lockPage(r);
+            resolve({ ok: true, stale: true, reason: 'the page was reloading' });
+            return;
+          }
           if (isNavigationOrBfcacheError(errMsg)) {
             await waitForTabReady(tab.id);
             await lockPage(r);
@@ -718,6 +733,10 @@
     let isComplete = false;
     let submittedGateKey = null;
     let prevElements = [];
+    // Set when the page changed before the agent's action could run; sent
+    // with the next step so the agent knows it was skipped and decides again.
+    let discardedReason = null;
+    let consecutiveStale = 0;
     // Per-type redaction counts for the dashboard; each distinct value counts
     // once per session (fingerprints only, never values).
     const breakdown = {};
@@ -851,7 +870,9 @@
           step: stepCount,
           changedSinceLastStep,
           page: { url: capturedState.url, title: capturedState.title },
+          discarded: discardedReason,
         };
+        discardedReason = null;
 
         const agentT0 = performance.now();
         let turnResponse = await AgentBackendClient.postTurn(turnPayload);
@@ -905,6 +926,16 @@
         switch (turnResponse.type) {
           case 'CLICK':
           case 'TYPE':
+            // Tie element actions to the capture they were decided on, so the
+            // content script refuses them if the page changed meanwhile. After
+            // two discards in a row, only require the same page + element (not
+            // an identical label), so a constantly-changing element can't stall us.
+            execResult = await executeTabAction(r, {
+              ...turnResponse,
+              snapshot_id: capturedState.snapshot_id || null,
+              verify: consecutiveStale >= 2 ? 'loose' : 'strict',
+            });
+            break;
           case 'SCROLL':
             execResult = await executeTabAction(r, turnResponse);
             break;
@@ -935,7 +966,14 @@
           default:
             console.warn(`[PrivSight Runner] Unknown action type: ${turnResponse.type}`);
         }
-        void execResult;
+        if (execResult?.stale) {
+          // Nothing was done on the page. Re-read it and let the agent decide again.
+          discardedReason = execResult.reason || 'the page changed';
+          consecutiveStale += 1;
+          setStatus(`Page changed while deciding (${discardedReason}). Re-reading the page`);
+        } else {
+          consecutiveStale = 0;
+        }
 
         if (turnResponse.type !== 'USER') timing.actionMs = Math.round(performance.now() - actT0);
         timing.totalMs = Math.round(performance.now() - stepT0);
