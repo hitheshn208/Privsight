@@ -1,0 +1,19 @@
+services:
+  redis:
+    # langgraph-checkpoint-redis needs the RedisJSON + RediSearch modules,
+    # so plain `redis` will NOT work — use Redis Stack.
+    image: redis/redis-stack-server:latest
+    container_name: privsight-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"   # matches REDIS_URL=redis://localhost:6379/0 in .env
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis-data:
