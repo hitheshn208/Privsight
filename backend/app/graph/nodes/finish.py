@@ -1,8 +1,27 @@
 import logging
+import re
 
 from ...config import MAX_TOTAL_STEPS
 
 log = logging.getLogger("privsight")
+
+_MD_LINK = re.compile(r"\[([^\]\n]+)\]\((?:[^)\s]+)\)")
+_MD_MARKS = re.compile(r"(\*\*|__|~~|`|^#{1,6}\s+|^\s*[-*+]\s+|^\s*>\s?)", re.M)
+_MD_TABLE_SEP = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$", re.M)
+
+
+def plain_text(markdown: str) -> str:
+    """One-line plain text of a markdown answer (for cross-task memory)."""
+    text = _MD_TABLE_SEP.sub("", markdown or "")
+    text = _MD_LINK.sub(r"\1", text)
+    text = _MD_MARKS.sub("", text)
+    lines = []
+    for line in text.splitlines():
+        if "|" in line:
+            line = "; ".join(c.strip() for c in line.strip().strip("|").split("|") if c.strip())
+        if line.strip():
+            lines.append(line.strip())
+    return " ".join(" ".join(lines).split())
 
 
 def finish(state: dict) -> dict:
@@ -23,7 +42,7 @@ def finish(state: dict) -> dict:
     if status == "done":
         remember = [f"preference: {p}" for p in state.get("preferences", [])]
         if summary:
-            remember.append(f"{state.get('task', '')[:120]} -> {summary[:200]}")
+            remember.append(f"{state.get('task', '')[:120]} -> {plain_text(summary)[:200]}")
 
     log.info("session %s finished: %s | usage=%s", state.get("session_id"), status, state.get("usage"))
     return {"status": status, "summary": summary, "pending_action": pending, "remember": remember}

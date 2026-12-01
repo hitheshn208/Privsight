@@ -8,6 +8,10 @@ from urllib.parse import urlsplit
 
 from .config import MAX_ELEMENTS, MAX_JOURNAL_IN_PROMPT, MAX_LABEL_CHARS
 
+# Final answers (task_complete summary, compare / reader answer) are shown to the
+# user as markdown in the island.
+ANSWER_FORMAT = """Format the final answer as clean markdown: lead with the direct answer in **bold**; use short bullet lists for several facts; use a markdown table (| a | b |) when comparing options across 2+ attributes, one row per option, with the source site in a column; link sources as [site](https://full-url) only with real URLs you saw. No headings unless the answer is long, no raw HTML, no code blocks unless showing code. Copy placeholders such as [EMAIL_1] or [REDACTED] exactly as they are."""
+
 ACTOR_SYSTEM = """You are PrivSight, a privacy-preserving browser agent. Each turn you get the task, a plan, notes, recent actions with their observed outcomes, and the interactive elements visible in the current viewport as lines `id tag "label"`. Respond with exactly one tool call.
 
 Rules:
@@ -22,7 +26,8 @@ Rules:
 - Values shown as [redacted] are private. Never type passwords, OTPs, card numbers, emails, phone numbers or addresses yourself: call request_user_input so the human fills them in.
 - Tokens like [EMAIL_1], [PHONE_2] or [NAME_1] are the user's redacted values. Use them exactly as they are (e.g. type_text "[EMAIL_1]"): the extension fills in the real value locally. Never ask to reveal them or guess what they hide. Only if the task truly cannot be done without seeing a redacted value, call request_review with the reason.
 - Put any fact you will need later (numbers, names, answers) in `note`.
-- Call task_complete as soon as the task is done, with the answer/result in summary. If it is impossible, task_complete with success=false and the reason."""
+- Call task_complete as soon as the task is done, with the answer/result in summary. If it is impossible, task_complete with success=false and the reason.
+- """ + ANSWER_FORMAT
 
 PLANNER_SYSTEM = """You plan tasks for a browser agent that acts one step at a time (click, type, scroll, open_url, go_back, read_page).
 Return a TODO LIST of 1-7 items. Keep it coarse: one item per page or milestone, never per click. Each item has:
@@ -45,12 +50,14 @@ REPLAN_EDIT_SYSTEM = """The user changed or refined the goal of a running browse
 - preferences: lasting user preferences stated in the new instruction; usually [].
 If the new goal cannot be done, return one item whose goal starts with "IMPOSSIBLE:" followed by the reason."""
 
-COMPARE_SYSTEM = """You finish a browser task by combining results the agent already collected (one per todo item, possibly from different sites/tabs) and its notes. Answer the user's task directly and concisely (max 150 words). Compare like with like, name the source of each value, and say clearly when a value is missing. Do not invent data."""
+COMPARE_SYSTEM = """You finish a browser task by combining results the agent already collected (one per todo item, possibly from different sites/tabs) and its notes. Answer the user's task directly and concisely (max 150 words). Compare like with like, name the source of each value, and say clearly when a value is missing. Do not invent data.
+""" + ANSWER_FORMAT
 
 READER_SYSTEM = """You read the visible text of a web page for a browser agent. Extract only what matters for the task and current subgoal.
 - notes: at most 80 words of key facts (numbers, names, dates, links' text). No filler.
 - subgoal_done: true if this text satisfies the current subgoal.
-- answer: if the text fully answers the WHOLE task (e.g. a question or a summary request), the final answer for the user (concise, max 150 words); otherwise null."""
+- answer: if the text fully answers the WHOLE task (e.g. a question or a summary request), the final answer for the user (concise, max 150 words, formatted as below); otherwise null.
+""" + ANSWER_FORMAT
 
 _TODO_ITEM = {
     "type": "object",

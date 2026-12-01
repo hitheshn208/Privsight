@@ -35,6 +35,7 @@
     'shared/placeholders.js',
     'content/review-mode.js',
     'content/agent.js',
+    'shared/markdown.js',
     'content/island.js',
     'content/credential-save.js',
   ];
@@ -118,7 +119,7 @@
     const pong = await sendToTab(tab.id, { type: 'ISLAND_PING' }, 600);
     if (pong?.ok) return true;
     try {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content/island.js'] });
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['shared/markdown.js', 'content/island.js'] });
       return true;
     } catch (err) {
       console.warn('[PrivSight Runner] Could not show the island on this page:', err?.message || err);
@@ -1266,7 +1267,7 @@
         if (turnResponse.is_complete || turnResponse.type === 'DONE') {
           isComplete = true;
           endStatus = 'completed';
-          addMessage('agent', turnResponse.text || turnResponse.summary || 'Task completed while keeping your sensitive data protected.');
+          addMessage('agent', turnResponse.text || turnResponse.summary || 'Task completed while keeping your sensitive data protected.', 'answer');
           if (memoryStore && turnResponse.remember) {
             memoryStore.add(turnResponse.remember, r.startUrl).then(refreshMemoryUi).catch(() => {});
           }

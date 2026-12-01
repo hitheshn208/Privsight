@@ -214,6 +214,35 @@
       .msg.error { padding: 8px 12px; border-radius: 12px; background: rgba(244,63,94,.14);
         border: 1px solid rgba(244,63,94,.35); color: #fecdd3; }
       .msg.stopped { color: var(--muted); font-style: italic; }
+      .msg.md { white-space: normal; line-height: 1.5; }
+      .md > :first-child { margin-top: 0; }
+      .md > :last-child { margin-bottom: 0; }
+      .md p { margin: 0 0 8px; }
+      .md h3, .md h4, .md h5, .md h6 { margin: 12px 0 6px; color: var(--ink); font-weight: 700; line-height: 1.3; }
+      .md h3 { font-size: 15px; } .md h4 { font-size: 14px; } .md h5, .md h6 { font-size: 13px; }
+      .md strong { color: var(--ink); font-weight: 700; }
+      .md em { font-style: italic; }
+      .md del { opacity: .7; }
+      .md a { color: #a5b4fc; text-decoration: underline; text-underline-offset: 2px; word-break: break-word; }
+      .md a:hover { color: #c7d2fe; }
+      .md ul, .md ol { margin: 0 0 8px; padding-left: 20px; }
+      .md li { margin: 2px 0; }
+      .md li > ul, .md li > ol { margin: 2px 0 0; }
+      .md li::marker { color: var(--accent); }
+      .md code { font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px 5px; border-radius: 5px;
+        background: rgba(255,255,255,.08); color: #e0e7ff; }
+      .md pre { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,.3); overflow-x: auto; }
+      .md pre code { padding: 0; background: none; white-space: pre; }
+      .md blockquote { margin: 0 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid rgba(129,140,248,.6); color: var(--muted); }
+      .md hr { border: 0; border-top: 1px solid rgba(255,255,255,.12); margin: 10px 0; }
+      .md .md-table { margin: 0 0 8px; overflow-x: auto; border-radius: 8px; border: 1px solid rgba(255,255,255,.1); }
+      .md table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+      .md th, .md td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid rgba(255,255,255,.08); }
+      .md th { background: rgba(129,140,248,.16); color: var(--ink); font-weight: 600; white-space: nowrap; }
+      .md tbody tr:last-child td { border-bottom: 0; }
+      .md tbody tr:nth-child(even) td { background: rgba(255,255,255,.03); }
+      .md .md-token { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 17px;
+        background: rgba(45,212,191,.16); border: 1px solid rgba(45,212,191,.4); color: #99f6e4; vertical-align: 1px; }
       .ask-title { font-weight: 700; font-size: 14.5px; margin: 0 0 6px; color: #fff; }
       .ask-text { margin: 0; color: var(--soft); white-space: pre-wrap; }
       .actions { display: flex; gap: 8px; padding: 0 14px 14px; }
@@ -768,7 +797,16 @@
   }
 
   function renderMessages(container, scroller) {
+    const md = window.PrivSightMarkdown;
     container.replaceChildren(...state.messages.map((m) => {
+      // Final answers are markdown; rendered without innerHTML (shared/markdown.js)
+      // (a failed task's reason comes from the same prompt, so it may be markdown too)
+      if (md && (m.kind === 'answer' || (m.kind === 'error' && md.looksLikeMarkdown(m.text)))) {
+        const div = document.createElement('div');
+        div.className = `msg ${m.role} ${m.kind} md`;
+        div.append(md.renderMarkdown(m.text, document));
+        return div;
+      }
       const p = document.createElement('p');
       p.className = `msg ${m.role}${m.kind ? ` ${m.kind}` : ''}`;
       p.textContent = m.text;

@@ -62,6 +62,7 @@
         "shared/placeholders.js",
         "content/review-mode.js",
         "content/agent.js",
+        "shared/markdown.js",
         "content/island.js",
         "content/credential-save.js"
       ],

@@ -76,7 +76,7 @@ TOOLS = [
     ),
     _tool(
         "task_complete",
-        "Finish. Put the answer or a short result summary in `summary`. success=false if the task is impossible.",
+        "Finish. Put the answer or a short result summary in `summary`, as markdown (see the answer format rule). success=false if the task is impossible.",
         {"summary": {"type": "string"}, "success": {"type": "boolean"}},
         ["summary"],
     ),
