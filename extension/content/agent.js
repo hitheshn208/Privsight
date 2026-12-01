@@ -700,11 +700,23 @@
   const PII_CACHE_MAX = 3000;
   const piiCache = new Map();
 
+  // False when the last lookup had to go without the NER model (timed out,
+  // or the model wasn't loaded yet): names / places may be missing.
+  let piiLastComplete = true;
+
   async function getPiiTerms(texts) {
     const missing = texts.filter((t) => !piiCache.has(t));
+    piiLastComplete = true;
     if (missing.length) {
       const resp = await analyzePii(missing);
-      if (Array.isArray(resp?.entities)) {
+      const nerOk = Array.isArray(resp?.entities) && resp.nerUsed !== false;
+      if (!nerOk) piiLastComplete = false;
+      // Rules-only answers are used for this capture but not cached, so the
+      // next capture asks again once the model is ready
+      if (!nerOk && Array.isArray(resp?.entities)) {
+        return entitiesToTerms({ entities: texts.map((t) => piiCache.get(t) || resp.entities[missing.indexOf(t)] || []) });
+      }
+      if (nerOk) {
         missing.forEach((t, i) => piiCache.set(t, resp.entities[i] || []));
         if (piiCache.size > PII_CACHE_MAX) {
           // Map keeps insertion order: drop the oldest entries
@@ -738,7 +750,7 @@
   window.__privsightAgent = {
     async piiTerms(texts) {
       const terms = await getPiiTerms(texts);
-      return { terms, types: termTypesFor(texts) };
+      return { terms, types: termTypesFor(texts), complete: piiLastComplete };
     },
     collectVisibleSegments: () => collectVisibleSegments(),
     setInteractive: (on) => setOverlayInteractive(Boolean(on)),

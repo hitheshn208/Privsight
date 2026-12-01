@@ -54,7 +54,14 @@
   /** id -> item. Text items are grouped by value: one decision covers every occurrence. */
   let items = new Map();
   let nextId = 1;
-  const scannedText = new WeakMap();   // text node -> value when scanned
+  let scannedText = new WeakMap();     // text node -> value when scanned
+  // The name finder (NER) can be slow to load: while it hasn't answered,
+  // text is re-scanned every NER_RETRY_MS so names / places still get masked
+  const NER_RETRY_MS = 1500;
+  const NER_MAX_TRIES = 8;
+  let nerChecking = false;
+  let nerTries = 0;
+  let nerUnavailable = false;
   // Decisions kept for this document (always-review sites reuse them per URL)
   const decisionsByUrl = new Map();
   let host = null;
@@ -141,17 +148,26 @@
     // NER through agent.js (cached per segment, so repeat scans are cheap)
     let terms = [];
     let types = new Map();
+    let complete = true;
     try {
       const a = agent();
       if (a) {
         const res = await a.piiTerms(a.collectVisibleSegments());
         terms = (res.terms || []).filter((t) => t && t.length >= 3).sort((x, y) => y.length - x.length);
         types = res.types || new Map();
+        complete = res.complete !== false;
       }
     } catch (err) {
       console.warn('[PrivSight Review] NER unavailable, rules only:', err?.message || err);
+      complete = false;
     }
     if (!active) return false;
+    if (complete) {
+      nerChecking = false;
+    } else {
+      nerChecking = true;
+      scheduleNerRetry();
+    }
 
     // Nodes may have changed while NER ran: drop stale ranges for these nodes
     for (const item of items.values()) {
@@ -196,6 +212,25 @@
       if (item.kind === 'text' && !item.targets.length && !item.custom) items.delete(id);
     }
     return true;
+  }
+
+  /** The name finder wasn't ready: scan all visible text again shortly. */
+  function scheduleNerRetry() {
+    clearTimeout(timers.ner);
+    if (nerTries >= NER_MAX_TRIES) {
+      nerChecking = false;
+      nerUnavailable = true;
+      pushState();
+      return;
+    }
+    timers.ner = setTimeout(async () => {
+      if (!active) return;
+      nerTries += 1;
+      scannedText = new WeakMap();   // every visible node again, now with names
+      await scanText();
+      render();
+      pushState();
+    }, NER_RETRY_MS);
   }
 
   /** Password / card / OTP / Aadhaar fields: locked masks over the field itself. */
@@ -522,7 +557,7 @@
       count: item.kind === 'text' ? item.targets.length : 1,
     }));
     const allowed = list.filter((i) => i.state === 'allowed').length;
-    return { url: urlKey, items: list, masked: list.length - allowed, allowed };
+    return { url: urlKey, items: list, masked: list.length - allowed, allowed, checking: nerChecking, nerUnavailable };
   }
 
   function pushState() {
@@ -572,6 +607,10 @@
     urlKey = currentUrlKey();
     items = new Map();
     nextId = 1;
+    scannedText = new WeakMap();
+    nerChecking = false;
+    nerTries = 0;
+    nerUnavailable = false;
     ensureLayer();
     const a = agent();
     wasLocked = Boolean(a?.isLocked?.());
@@ -597,7 +636,7 @@
     // they appear as they arrive; with none, wait for them (up to 5 s) so the
     // runner can skip review on a page that has nothing to redact.
     const images = scanImages().then((added) => { if (added) { render(); pushState(); } }).catch(() => {});
-    if (!items.size) await Promise.race([images, new Promise((r) => setTimeout(r, 5000))]);
+    if (!items.size && !nerChecking) await Promise.race([images, new Promise((r) => setTimeout(r, 5000))]);
     return publicState();
   }
 

@@ -817,8 +817,16 @@
     publish();
   }
 
+  /** Loads the name finder early so review doesn't have to wait for it. */
+  function warmPiiEngine() {
+    try {
+      if (typeof warmUpPiiEngine === 'function') warmUpPiiEngine();
+    } catch (_) { /* rules-only until it loads */ }
+  }
+
   /** "Review before sending" button / Alt+R: review the next step. */
   function armReview() {
+    warmPiiEngine();
     if (run) run.reviewArmed = true;
     else reviewArmedNext = true;
     ui.reviewArmed = true;
@@ -898,7 +906,8 @@
       addMessage('agent', 'Review mode could not start on this page, so everything stays redacted for this step.', 'error');
       return 'cancel';
     }
-    if (!res.state?.items?.length) {
+    // Nothing to redact (and the name check is finished): carry on
+    if (!res.state?.items?.length && !res.state?.checking) {
       // Nothing personal on this page: no need to stop, carry on. The empty
       // choice is kept for this URL, so the page isn't reviewed again.
       await sendToTab(r.tabId, { type: 'REVIEW_COMMIT' }, 3000);
@@ -935,6 +944,7 @@
       mode = 'once';
       reason = r.agentReview ? r.agentReviewReason : null;
     } else if (isReviewSite(url)) {
+      warmPiiEngine();
       const st = await sendToTab(r.tabId, { type: 'REVIEW_STATUS' }, 1500);
       mode = st?.hasDecisions ? 'reuse' : 'site';
     }
@@ -951,6 +961,7 @@
 
   /** The agent asked to see redacted data: Yes / No in the island. */
   function askAgentReview(r, reason) {
+    warmPiiEngine();
     return new Promise((resolve) => {
       r.reviewAskResolver = (yes) => {
         r.reviewAskResolver = null;
@@ -1010,6 +1021,8 @@
       reviewOutcome: null, reviewResolver: null, reviewAskResolver: null,
     };
     reviewArmedNext = false;
+    // Review may come up on this task: start loading the name finder now
+    if (r.reviewArmed || (ui.reviewSites || []).length) warmPiiEngine();
     run = r;
 
     ui.tabId = tab.id;

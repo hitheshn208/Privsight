@@ -317,6 +317,11 @@
       .r-item .r-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
       .r-item .r-state { flex: none; font-size: 11px; color: var(--muted); }
       .d-review .r-empty { font-size: 12px; color: var(--muted); padding: 6px 2px; }
+      .d-review .r-check { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 12px; color: #fde68a; }
+      .d-review .r-check i { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; animation: pulse 1.2s ease-in-out infinite; }
+      .d-review .r-check.off { color: var(--muted); }
+      .d-review .r-check.off i { animation: none; background: var(--muted); }
+      .d-review .r-check[hidden] { display: none; }
       .d-review .r-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
       .d-review .r-actions .btn { height: 32px; font-size: 12.5px; }
 
@@ -409,6 +414,7 @@
           <p class="r-reason" hidden></p>
           <p class="r-help">Red items are hidden from the AI. Click an item (here or on the page) to let the AI see it. Select text on the page and press “Redact this” to hide more. 🔒 items can't be shown.</p>
           <div class="r-counts"><span class="c-m"></span><span class="c-a"></span></div>
+          <p class="r-check" hidden><i></i><span></span></p>
           <ul></ul>
           <div class="r-actions">
             <button class="btn r-redact" type="button">Redact all</button>
@@ -480,6 +486,9 @@
     reviewList: $('.d-review ul'),
     reviewMasked: $('.d-review .c-m'),
     reviewAllowed: $('.d-review .c-a'),
+    reviewCheck: $('.d-review .r-check'),
+    reviewCheckText: $('.d-review .r-check span'),
+    reviewSend: $('.d-review .r-send'),
   };
   const DOCK_PLACEHOLDER = dk.input.placeholder;
   const ui = {
@@ -679,6 +688,14 @@
     dk.reviewReason.textContent = r.reason ? `Agent: ${r.reason}` : '';
     dk.reviewMasked.textContent = `${r.masked || 0} masked`;
     dk.reviewAllowed.textContent = `${r.allowed || 0} allowed`;
+    // Names / places come from the name finder: don't send before it has looked
+    dk.reviewCheck.hidden = !r.checking && !r.nerUnavailable;
+    dk.reviewCheck.classList.toggle('off', !r.checking);
+    dk.reviewCheckText.textContent = r.checking
+      ? 'Still checking the text for names and places…'
+      : 'The name check is unavailable right now, so some names may not be listed.';
+    dk.reviewSend.disabled = Boolean(r.checking);
+    dk.reviewSend.title = r.checking ? 'Wait until the text check is finished' : '';
     const list = Array.isArray(r.items) ? r.items : [];
     if (!list.length) {
       const empty = document.createElement('li');
