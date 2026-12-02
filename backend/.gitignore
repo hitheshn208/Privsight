@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 .env
 *.json
+# ...but the Grafana dashboard is source, not a generated file
+!monitoring/grafana/dashboards/*.json
 test*
 !tests/
 !tests/**

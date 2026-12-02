@@ -54,9 +54,12 @@ times each one until its reply. `main.py` and the graph are unchanged. Only
 message types, results and timings are recorded: no task text, URLs or page
 content, and session ids / addresses are never labels.
 
-- Backend on another machine: put its address (e.g. `172.1.58.61:8000`) in
+- Everything runs on the backend computer (172.1.58.61): the backend on the host
+  (`source startserver.sh`), Redis + Prometheus + Grafana in Docker. Prometheus
+  scrapes `host.docker.internal:8000`, i.e. this same computer.
+- Backend moved to another machine: put its address (`<ip>:8000`) in
   [monitoring/prometheus.yml](monitoring/prometheus.yml) and run `docker compose restart prometheus`.
-- Judges on other machines: open `http://<this machine's IP>:3000` (allow port 3000 in the firewall).
+- Judges / teammates on other machines: open `http://172.1.58.61:3000` (allow port 3000 in the Windows firewall).
 - Stop everything: `docker compose down` (add `-v` to also delete stored metrics).
 
 ### Troubleshooting

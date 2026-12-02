@@ -1,7 +1,9 @@
 # One command starts Redis + monitoring:   docker compose up -d
 #   Prometheus  http://localhost:9090   (scrapes the backend's /metrics every 5 s)
 #   Grafana     http://localhost:3000   (dashboard "PrivSight — Live Monitoring", opens without login)
-# The backend itself runs on the host:    uvicorn app.serve:app --host 0.0.0.0 --port 8000
+# The backend itself runs on this same computer (172.1.58.61), outside Docker:
+#   source startserver.sh    (uvicorn app.serve:app --host 0.0.0.0 --port 8000)
+# From other machines the dashboard is http://172.1.58.61:3000
 services:
   redis:
     # langgraph-checkpoint-redis needs the RedisJSON + RediSearch modules,
