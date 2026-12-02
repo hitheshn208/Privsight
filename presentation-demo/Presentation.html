@@ -12,8 +12,8 @@
          P  play / pause            R  restart scene      Shift+R  restart all
          F  fullscreen              M  reduced motion     1–9  jump to scene
          T  show / hide the "Under the hood" technical notes (TECH in the script)
-         S  sidebar: pick a presentation (Private browsing agent / Password filling)
-         URL: ?deck=redaction or ?deck=passwords, optional &scene=N&step=K
+         S  sidebar: pick a presentation
+         URL: ?deck=redaction, passwords, google, review, cost or tabs, optional &scene=N&step=K
 
   Structure: SCENES (bottom of the script) lists every scene and its steps.
   Each step only adds a class (k0, k1, …) to the stage; CSS draws that state,
@@ -100,7 +100,7 @@
   .caption.out .swap { opacity: 0; transform: translateY(8px); }
 
   .layer { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .6s; }
-  .sc1 .L1, .sc2 .L2, .sc3 .L3, .sc4 .L4, .sc5 .L5, .sc6 .L6, .sc7 .L7, .sc8 .L8, .sc9 .L9 { opacity: 1; }
+  .sc1 .L1, .sc2 .L2, .sc3 .L3, .sc4 .L4, .sc5 .L5, .sc6 .L6, .sc7 .L7, .sc8 .L8, .sc9 .L9, .sc10 .L10, .sc11 .L11, .sc12 .L12, .sc13 .L13, .sc14 .L14 { opacity: 1; }
 
   /* ── Browser mock (shared across scenes) ────────────────── */
   .browser { position: absolute; left: 360px; top: 140px; width: 1200px; height: 720px; transform-origin: 0 0;
@@ -229,7 +229,7 @@
   .sc2.k2 .domhead { opacity: 1; }
 
   /* ── Scene 3 ── */
-  .sc3 .browser, .sc6 .browser, .sc8 .browser, .sc9 .browser { opacity: 0; transform: translate(-200px, 120px) scale(.5); pointer-events: none; }
+  .sc3 .browser, .sc6 .browser, .sc8 .browser, .sc9 .browser, .sc10 .browser, .sc11 .browser, .sc12 .browser, .sc13 .browser, .sc14 .browser { opacity: 0; transform: translate(-200px, 120px) scale(.5); pointer-events: none; }
   .p3 { position: absolute; top: 170px; }
   .col-h { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 18px; }
   .src { left: 96px; width: 470px; }
@@ -458,6 +458,470 @@
     opacity: 0; transition: opacity .4s 2.2s; }
   .sc8.k5 .ltoast { opacity: 1; }
 
+
+  /* ── Scene 10: Google Calendar (background/google.js, agent-runner runCalendarAction) ── */
+  .cpane { position: absolute; inset: 0; opacity: 0; transition: opacity .6s, transform .9s var(--ease); }
+  .sc10 .cA { opacity: 1; }
+  .sc10.k2 .cA { opacity: 0; transform: translateY(-24px); }
+  .sc10.k2 .cB { opacity: 1; }
+  .sc10.k4 .cB { opacity: 0; transform: translateY(-24px); }
+  .sc10.k4 .cC { opacity: 1; }
+
+  .ctask { position: absolute; left: 96px; top: 170px; width: 620px; padding: 28px 30px; border-radius: 24px; background: #05070c; color: #fff;
+    box-shadow: 0 30px 60px -24px rgba(0,0,0,.45); }
+  .ctask small { display: block; font-size: 14px; color: rgba(255,255,255,.55); margin-bottom: 10px; }
+  .ctask .q { font-size: 27px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; }
+  .ctask .kw { border-radius: 6px; padding: 0 4px; margin: 0 -4px; transition: background .5s .3s, color .5s .3s; }
+  .sc10 .ctask .kw { background: rgba(96,165,250,.22); color: #bfdbfe; }
+  .ctask hr { border: 0; border-top: 1px solid rgba(255,255,255,.12); margin: 22px 0 16px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tools span { font: 600 14.5px var(--mono); padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,.07); color: rgba(255,255,255,.7); }
+  .tools .cal { background: rgba(96,165,250,.16); color: #dbeafe; box-shadow: 0 0 0 1px rgba(147,197,253,.45); opacity: 0; transform: scale(.85); transition: opacity .5s, transform .6s var(--ease); }
+  .sc10 .tools .cal { opacity: 1; transform: none; transition-delay: 1s; }
+  .sc10 .tools .cal + .cal { transition-delay: 1.25s; }
+
+  .carrow { position: absolute; left: 716px; top: 290px; width: 84px; height: 40px; pointer-events: none; }
+  .carrow path { fill: none; stroke: #c9ccd4; stroke-width: 2.5; stroke-dasharray: 6 8; }
+  .sc10.k1 .carrow path { stroke: var(--blue); animation: flow 1s linear infinite; }
+  .cask { position: absolute; left: 800px; top: 170px; width: 460px; padding: 26px; border-radius: 24px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 20px 44px -28px rgba(15,18,30,.45); opacity: .25; transition: opacity .6s, box-shadow .5s; }
+  .sc10.k1 .cask { opacity: 1; box-shadow: 0 22px 44px -24px rgba(37,99,235,.45); }
+  .cask b { display: block; font-size: 23px; font-weight: 650; }
+  .cask p { margin: 10px 0 18px; font-size: 17px; line-height: 1.45; color: var(--ink-2); }
+  .cask .row2 { display: flex; gap: 10px; }
+  .cask .row2 span { flex: 1; height: 46px; border-radius: 12px; display: grid; place-items: center; font-weight: 650; font-size: 16.5px; border: 1px solid var(--line); color: var(--ink-2); }
+  .cask .row2 span:first-child { border: 0; color: #fff; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0); }
+  .sc10.k1 .cask .row2 span:first-child { animation: press2 .8s .9s both; }
+  .cgoog { position: absolute; left: 1340px; top: 170px; width: 484px; padding: 24px 26px; border-radius: 20px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 20px 44px -28px rgba(15,18,30,.45); opacity: 0; transform: translateY(16px); transition: opacity .6s 1.5s, transform .8s var(--ease) 1.5s; }
+  .sc10.k1 .cgoog { opacity: 1; transform: none; }
+  .cgoog .host { font: 600 13.5px var(--mono); color: var(--muted); }
+  .cgoog b { display: block; font-size: 21px; font-weight: 650; margin: 10px 0 14px; }
+  .perm { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); font-size: 16.5px; color: var(--ink-2); line-height: 1.35; }
+  .perm i { flex: none; width: 20px; height: 20px; border-radius: 5px; background: var(--blue); color: #fff; font: 700 13px/20px sans-serif; text-align: center; font-style: normal; }
+  .perm code { display: block; font: 13px var(--mono); color: var(--muted); margin-top: 3px; }
+  .ctoken { position: absolute; left: 1340px; top: 450px; width: 484px; padding: 18px 22px; border-radius: 18px; background: var(--ink); color: #e6e8ee;
+    opacity: 0; transform: translateY(16px); transition: opacity .6s 2.6s, transform .8s var(--ease) 2.6s; }
+  .sc10.k1 .ctoken { opacity: 1; transform: none; }
+  .ctoken b { display: block; font: 600 17px var(--mono); color: #fff; }
+  .ctoken small { display: block; font-size: 15.5px; color: #aab0bf; margin-top: 6px; line-height: 1.45; }
+
+  /* calendar day columns (filled by calDay) */
+  .gday { position: absolute; top: 150px; width: 430px; height: 600px; border-radius: 18px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 18px 40px -28px rgba(15,18,30,.4); overflow: hidden; }
+  .gday .gh { height: 64px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  .gday .gh b { display: block; font-size: 19px; font-weight: 650; }
+  .gday .gh small { font-size: 13.5px; color: var(--muted); }
+  .gday .hr { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #f0f0f3; }
+  .gday .hr span { position: absolute; left: 14px; top: -9px; font: 12.5px var(--mono); color: var(--muted); background: #fff; padding-right: 6px; }
+  .gday .ev { position: absolute; left: 76px; right: 18px; border-radius: 10px; padding: 8px 12px; font-size: 15.5px; font-weight: 600; overflow: hidden; line-height: 1.25; }
+  .gday .ev small { display: block; font: 12.5px var(--mono); font-weight: 400; opacity: .75; margin-top: 2px; }
+  .ev.c1 { background: #e8efff; color: #1e3a8a; } .ev.c2 { background: #fdecec; color: #8a1c21; } .ev.c3 { background: #e7f6ec; color: #14532d; }
+  .ev.busy { background: repeating-linear-gradient(135deg, #eceef3 0 8px, #e2e5ec 8px 16px); color: var(--ink-2); }
+  .ev.new { background: var(--blue); color: #fff; box-shadow: 0 10px 24px -10px rgba(37,99,235,.7); }
+  #gdA { left: 96px; } #gdB { left: 980px; } #gdC { left: 760px; }
+  .sc10 #gdB .ev { opacity: 0; transform: translateX(-40px); transition: opacity .5s, transform .8s var(--ease); }
+  .sc10.k2 #gdB .ev { opacity: 1; transform: none; }
+  .sc10.k2 #gdB .ev:nth-child(12) { transition-delay: .9s; } .sc10.k2 #gdB .ev:nth-child(13) { transition-delay: 1.15s; } .sc10.k2 #gdB .ev:nth-child(14) { transition-delay: 1.4s; }
+  .cfilter { position: absolute; left: 592px; top: 360px; width: 324px; padding: 20px 22px; border-radius: 18px; background: #fff; border: 1px solid rgba(37,99,235,.5);
+    box-shadow: 0 18px 36px -22px rgba(37,99,235,.55); text-align: center; }
+  .cfilter b { display: block; font: 650 19px var(--mono); }
+  .cfilter small { display: block; font-size: 15px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+  .cflow { position: absolute; left: 526px; top: 400px; width: 454px; height: 40px; pointer-events: none; }
+  .cflow path { fill: none; stroke: #c9ccd4; stroke-width: 2.5; stroke-dasharray: 6 8; }
+  .sc10.k2 .cflow path { stroke: var(--blue); animation: flow 1s linear infinite; }
+  .cbound { position: absolute; left: 1446px; top: 150px; width: 4px; height: 600px; opacity: 0; transition: opacity .5s; }
+  .cbound-l { position: absolute; left: 1470px; top: 150px; font: 700 12.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); opacity: 0; transition: opacity .5s; }
+  .cpk { position: absolute; left: 1470px; top: 190px; width: 354px; padding: 16px 18px; border-radius: 14px; background: #0f1320; color: #cdd3e1;
+    font: 14.5px/1.55 var(--mono); opacity: 0; transform: translateX(-120px); transition: opacity .5s .3s, transform 1s var(--ease) .3s; }
+  .cpk .k { color: #93c5fd; } .cpk .s { color: #a7f3d0; }
+  .cbe { position: absolute; left: 1470px; top: 480px; width: 354px; padding: 18px 20px; border-radius: 16px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 16px 34px -24px rgba(15,18,30,.4); opacity: 0; transform: translateY(14px); transition: opacity .5s 1.4s, transform .8s var(--ease) 1.4s; }
+  .cbe b { display: block; font-size: 19px; font-weight: 650; }
+  .cbe small { display: block; font-size: 15.5px; color: var(--ink-2); margin-top: 6px; line-height: 1.4; }
+  .cbe .cok { color: var(--green); font-weight: 650; }
+  .sc10.k3 .cbound, .sc10.k3 .cbound-l, .sc10.k3 .cpk, .sc10.k3 .cbe { opacity: 1; transform: none; }
+
+  .cconf { position: absolute; left: 96px; top: 190px; width: 560px; padding: 28px; border-radius: 24px; background: #05070c; color: #fff;
+    box-shadow: 0 30px 60px -24px rgba(0,0,0,.5); }
+  .cconf b { display: block; font-size: 23px; }
+  .cconf .evx { margin: 16px 0 20px; padding: 16px 18px; border-radius: 14px; background: rgba(255,255,255,.06); font-size: 18px; line-height: 1.55; color: rgba(255,255,255,.85); }
+  .cconf .evx div:first-child { font-weight: 650; color: #fff; }
+  .cconf .row2 { display: flex; gap: 10px; }
+  .cconf .row2 span { flex: 1; height: 48px; border-radius: 12px; display: grid; place-items: center; font-weight: 650; font-size: 17px; border: 1px solid rgba(255,255,255,.14); }
+  .cconf .row2 span:first-child { border: 0; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0); }
+  .sc10.k4 .cconf .row2 span:first-child { animation: press2 .8s 1s both; box-shadow: 0 0 0 4px rgba(96,165,250,.3); }
+  .sc10 #gdC .ev.new { opacity: 0; transform: scale(.85); transition: opacity .5s, transform .7s var(--ease); }
+  .sc10.k4 #gdC .ev.new { opacity: 1; transform: none; transition-delay: 1.7s; }
+  .cchecks { position: absolute; left: 1260px; top: 200px; width: 560px; display: grid; gap: 12px; }
+  .cchecks div { font-size: 19px; color: var(--ink-2); line-height: 1.4; opacity: 0; transform: translateX(-10px); transition: opacity .4s, transform .6s var(--ease); }
+  .cchecks div::before { content: "\2713  "; color: var(--green); font-weight: 700; }
+  .sc10.k4 .cchecks div { opacity: 1; transform: none; transition-delay: 2.2s; }
+  .sc10.k4 .cchecks div:nth-child(2) { transition-delay: 2.4s; } .sc10.k4 .cchecks div:nth-child(3) { transition-delay: 2.6s; }
+
+
+  /* ── Scene 11: selective redaction / review mode (content/review-mode.js) ── */
+  .sc11 .rS { opacity: 1; }
+  .sc11.k1 .rS { opacity: 0; transform: translateY(-24px); }
+  .sc11.k1 .rR { opacity: 1; }
+  .sc11.k6 .rR { opacity: 0; transform: translateY(-24px); }
+  .sc11.k6 .rF { opacity: 1; }
+
+  /* settings */
+  .rset { position: absolute; left: 96px; top: 170px; width: 760px; padding: 28px 30px; border-radius: 22px; background: #0b0e16; color: #e6e8ee;
+    border: 1px solid rgba(96,165,250,.22); box-shadow: 0 30px 60px -26px rgba(0,0,0,.5), 0 0 60px -30px rgba(96,165,250,.6); }
+  .rset .crumb { font: 600 12.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #6b7a99; }
+  .rset h3 { margin: 10px 0 4px; font-size: 27px; font-weight: 650; color: #fff; }
+  .rset .sub { font-size: 16.5px; color: #8e98ad; }
+  .rline { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 24px; padding: 20px 22px; border-radius: 16px;
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); }
+  .rline b { display: block; font-size: 19px; color: #fff; font-weight: 600; }
+  .rline small { display: block; font-size: 15px; color: #8e98ad; margin-top: 4px; }
+  .kbd { font: 600 13px var(--mono); padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(255,255,255,.2); color: #cfd6e4; }
+  .sw { flex: none; width: 62px; height: 34px; border-radius: 999px; background: #2a3142; position: relative; transition: background .35s 1.1s; }
+  .sw::after { content: ""; position: absolute; left: 4px; top: 4px; width: 26px; height: 26px; border-radius: 50%; background: #cfd6e4; transition: transform .35s var(--ease) 1.1s, background .35s 1.1s; }
+  .sc11 .sw { background: #3b82f6; }
+  .sc11 .sw::after { transform: translateX(28px); background: #fff; }
+  .rsites { margin-top: 14px; padding: 20px 22px; border-radius: 16px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.07); }
+  .rsites b { font-size: 19px; color: #fff; font-weight: 600; }
+  .rsites .chips2 { display: flex; gap: 8px; margin-top: 14px; min-height: 36px; }
+  .rsites .chips2 span { font: 600 15px var(--mono); padding: 7px 12px; border-radius: 10px; background: rgba(96,165,250,.14); color: #dbeafe; border: 1px solid rgba(147,197,253,.35);
+    opacity: 0; transform: scale(.85); transition: opacity .4s 2.1s, transform .5s var(--ease) 2.1s; }
+  .sc11 .rsites .chips2 span { opacity: 1; transform: none; }
+  .rmodes { position: absolute; left: 960px; top: 170px; width: 864px; display: grid; gap: 14px; }
+  .rmodes div { padding: 18px 22px; border-radius: 16px; background: #fff; border: 1px solid var(--line); box-shadow: 0 14px 30px -26px rgba(15,18,30,.4);
+    transition: border-color .5s, box-shadow .5s; }
+  .rmodes b { display: block; font-size: 20px; font-weight: 650; }
+  .rmodes small { display: block; font-size: 16px; color: var(--ink-2); margin-top: 4px; line-height: 1.4; }
+  .rmodes .m1 b::after { content: "default"; margin-left: 10px; font-size: 12.5px; font-weight: 650; padding: 3px 9px; border-radius: 999px; color: var(--muted); background: #f0f1f4; vertical-align: 3px; }
+  .sc11 .rmodes .m2 { border-color: rgba(37,99,235,.5); box-shadow: 0 18px 36px -22px rgba(37,99,235,.5); transition-delay: 1.1s; }
+  .sc11 .rmodes .m3 { border-color: rgba(37,99,235,.5); box-shadow: 0 18px 36px -22px rgba(37,99,235,.5); transition-delay: 2.1s; }
+
+  /* the page under review */
+  .rpage { position: absolute; left: 96px; top: 150px; width: 1120px; height: 610px; border-radius: 18px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 30px 70px -30px rgba(15,18,30,.25); overflow: hidden; }
+  .rpage .chrome { border-radius: 0; }
+  .rban { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); white-space: nowrap; padding: 7px 16px; border-radius: 999px; font-size: 14px; font-weight: 600;
+    color: #fff; background: rgba(15,17,28,.9); transition: opacity .4s; }
+  .rpage.sent .rban { opacity: 0; }
+  .rcard { position: absolute; border: 1px solid #ececf0; border-radius: 16px; }
+  .rc1 { left: 40px; top: 120px; width: 560px; height: 450px; } .rc2 { left: 640px; top: 120px; width: 440px; height: 260px; }
+  .rphoto { position: absolute; left: 32px; top: 32px; width: 104px; height: 104px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #f3d9c4, #d9a989); }
+  .rphoto::before { content: ""; position: absolute; left: 32px; top: 20px; width: 40px; height: 44px; border-radius: 50%; background: #8a5a3b; box-shadow: 0 -6px 0 2px #2b2118; }
+  .rphoto::after { content: ""; position: absolute; left: 14px; top: 70px; width: 76px; height: 60px; border-radius: 40px 40px 0 0; background: #34465f; }
+  .rname { position: absolute; left: 160px; top: 52px; font-size: 30px; font-weight: 650; letter-spacing: -.01em; }
+  .rsub { position: absolute; left: 160px; top: 96px; font-size: 15px; color: #8a8f9c; }
+  .rrow { position: absolute; left: 32px; font-size: 18px; } .rrow i { display: inline-block; width: 120px; font-style: normal; color: #8a8f9c; font-size: 15px; }
+  .rr1 { top: 180px; } .rr2 { top: 240px; } .rr3 { top: 300px; }
+  .rbtn { position: absolute; left: 32px; top: 372px; padding: 10px 16px; border-radius: 10px; border: 1px solid #e0e0e6; font-size: 15px; font-weight: 600; }
+  .rc2 .k { position: absolute; left: 32px; top: 30px; font-size: 12.5px; font-weight: 700; letter-spacing: .08em; color: #8a8f9c; }
+  .rc2 .t { position: absolute; left: 32px; top: 56px; font-size: 30px; font-weight: 650; }
+  .rc2 .d { position: absolute; left: 32px; top: 112px; font-size: 17px; color: var(--ink-2); }
+  .rc2 .rbtn { top: 170px; background: var(--ink); color: #fff; border: 0; }
+
+  /* masks: red = hidden from the AI, green = the AI may see it, 🔒 = never */
+  .rv { position: relative; display: inline-block; }
+  .mk { position: absolute; inset: -4px -6px; border-radius: 4px; background: #ef4444; border: 1px solid #b91c1c; opacity: 0;
+    transition: opacity .35s, background .25s, border-color .25s; }
+  .rphoto .mk { inset: 0; border-radius: 50%; background: rgba(239,68,68,.12); border: 3px solid #ef4444; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .sc11.k1 .rpage .mk { opacity: 1; }
+  .sc11.k1 .rpage .mk.c { opacity: 0; }
+  .sc11.k1 .rpage .mk.c.on { opacity: 1; }
+  .rpage .mk.allow { background: rgba(16,185,129,.12); border: 2px solid #10b981; }
+  .rpage.sent .mk, .rpage.sent .mk.c.on { opacity: 0 !important; }
+  .mk .lk { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); font-size: 14px; line-height: 1; }
+  .mk.shake { animation: shake .5s; }
+  @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+  .rtip { position: absolute; left: 220px; top: 338px; padding: 7px 12px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 14px; white-space: nowrap;
+    opacity: 0; transition: opacity .3s; }
+  .rtip.on { opacity: 1; }
+  .rsel { position: absolute; inset: -2px -3px; background: rgba(37,99,235,.28); border-radius: 2px; transform-origin: left; transform: scaleX(0); transition: transform .8s var(--ease); }
+  .rsel.on { transform: none; }
+  .rredact { position: absolute; left: 220px; top: 140px; padding: 7px 11px; border-radius: 10px; background: #ef4444; color: #fff; font-size: 13.5px; font-weight: 650;
+    box-shadow: 0 6px 18px rgba(0,0,0,.3); opacity: 0; transform: scale(.85); transition: opacity .3s, transform .4s var(--ease); }
+  .rredact.on { opacity: 1; transform: none; }
+  .rflash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .rpage.sent .rflash { animation: shot .6s .2s; }
+  @keyframes shot { 30% { opacity: .85; } 100% { opacity: 0; } }
+
+  /* the review panel (island) */
+  .rpanel { position: absolute; left: 1260px; top: 150px; width: 564px; height: 610px; padding: 24px; border-radius: 22px; background: #0b0e16; color: #e6e8ee;
+    border: 1px solid rgba(96,165,250,.2); box-shadow: 0 30px 60px -26px rgba(0,0,0,.5); display: flex; flex-direction: column; transition: opacity .5s, transform .6s var(--ease); }
+  .rpanel.sent { opacity: .35; transform: scale(.98); }
+  .rpanel h4 { margin: 0; font-size: 21px; color: #fff; }
+  .rpanel .help { margin: 8px 0 14px; font-size: 14.5px; line-height: 1.45; color: #8e98ad; }
+  .rcounts { display: flex; gap: 8px; margin-bottom: 12px; }
+  .rcounts span { font-size: 14.5px; font-weight: 650; padding: 4px 11px; border-radius: 999px; }
+  .rcounts .cm { background: rgba(239,68,68,.22); color: #fecaca; } .rcounts .ca { background: rgba(16,185,129,.2); color: #a7f3d0; }
+  .rlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .rlist li { display: grid; grid-template-columns: 12px 120px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 11px; background: rgba(255,255,255,.04);
+    font-size: 15.5px; transition: background .3s; }
+  .rlist li i { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; transition: background .3s; }
+  .rlist li .ty { color: #8e98ad; font-size: 14px; } .rlist li .lab { font-family: var(--mono); font-size: 14.5px; color: #e6e8ee; }
+  .rlist li .st { font-size: 13px; font-weight: 650; color: #fca5a5; }
+  .rlist li.allow { background: rgba(16,185,129,.1); } .rlist li.allow i { background: #10b981; } .rlist li.allow .st { color: #6ee7b7; }
+  .rlist li.c { display: none; } .rlist li.c.on { display: grid; animation: rowIn .5s var(--ease); }
+  @keyframes rowIn { from { opacity: 0; transform: translateY(-6px); } }
+  .ract { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ract span { height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 15.5px; font-weight: 650; border: 1px solid rgba(255,255,255,.14); color: #cfd6e4; }
+  .ract .send { border: 0; color: #fff; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0); }
+  .ract .send.press { animation: press2 .6s both; box-shadow: 0 0 0 4px rgba(96,165,250,.3); }
+
+  .rcur { position: absolute; left: 0; top: 0; width: 30px; height: 30px; z-index: 30; opacity: 0; transition: opacity .3s; pointer-events: none; filter: drop-shadow(0 3px 4px rgba(0,0,0,.35)); }
+  .sc11.k2 .rcur { opacity: 1; } .sc11.k6 .rcur { opacity: 0; }
+  .rcur.click svg { transform: scale(.82); } .rcur svg { transition: transform .12s; transform-origin: 4px 4px; }
+
+  /* the result */
+  .rres { position: absolute; left: 96px; top: 160px; width: 1100px; border-radius: 20px; background: #fff; border: 1px solid var(--line); box-shadow: 0 24px 50px -30px rgba(15,18,30,.35); overflow: hidden; }
+  .rres .hd { display: grid; grid-template-columns: 230px 220px 1fr; padding: 16px 28px; font: 700 12.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .rres .rrw { display: grid; grid-template-columns: 230px 220px 1fr; align-items: center; padding: 15px 28px; border-bottom: 1px solid #f1f1f4; font-size: 18px;
+    opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .6s var(--ease); }
+  .rres .rrw:last-child { border-bottom: 0; }
+  .sc11.k6 .rres .rrw { opacity: 1; transform: none; }
+  .rres .rrw.allow { background: #f3fbf6; }
+  .ch { justify-self: start; font-size: 14px; font-weight: 650; padding: 4px 11px; border-radius: 999px; }
+  .ch.g { color: var(--green); background: var(--green-soft); } .ch.r { color: #b4232a; background: var(--red-soft); }
+  .rres code { font: 16px var(--mono); }
+  .rres .rrw.allow code { color: #0f5132; font-weight: 600; }
+  .rres .tok { padding: 2px 7px; border-radius: 6px; background: #f1f3f8; color: var(--ink-2); }
+  .rres .blk { display: inline-block; width: 46px; height: 22px; border-radius: 4px; background: #000; vertical-align: -5px; margin-right: 10px; }
+  .rshot { position: absolute; left: 1260px; top: 160px; width: 564px; padding: 22px; border-radius: 20px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 24px 50px -30px rgba(15,18,30,.35); opacity: 0; transform: translateY(14px); transition: opacity .5s 1s, transform .8s var(--ease) 1s; }
+  .sc11.k6 .rshot { opacity: 1; transform: none; }
+  .rshot .k { font: 700 12.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .mini { position: relative; margin-top: 14px; height: 200px; border-radius: 12px; border: 1px solid #ececf0; padding: 20px 20px 0 128px; font: 15px/1.9 var(--mono); color: var(--ink-2); }
+  .mini .b { position: absolute; left: 20px; top: 20px; width: 88px; height: 88px; background: #000; border-radius: 2px; }
+  .mini .g { color: #0f5132; font-weight: 600; }
+  .rshot small { display: block; margin-top: 14px; font-size: 15.5px; color: var(--ink-2); line-height: 1.45; }
+
+
+  /* shared by the scenes below: a generic animated cursor */
+  .xcur { position: absolute; left: 0; top: 0; width: 30px; height: 30px; z-index: 40; opacity: 0; transition: opacity .3s; pointer-events: none; filter: drop-shadow(0 3px 4px rgba(0,0,0,.35)); }
+  .xcur.vis { opacity: 1; }
+  .xcur svg { transition: transform .12s; transform-origin: 4px 4px; }
+  .xcur.click svg { transform: scale(.82); }
+
+  /* ── Scene 12: cost efficiency ── */
+  .sc12 .coA { opacity: 1; }
+  .sc12.k2 .coA { opacity: 0; transform: translateY(-24px); }
+  .sc12.k2 .coB { opacity: 1; }
+  .sc12.k3 .coB { opacity: 0; transform: translateY(-24px); }
+  .sc12.k3 .coC { opacity: 1; }
+  .sc12.k4 .coC { opacity: 0; transform: translateY(-24px); }
+  .sc12.k4 .coD { opacity: 1; }
+  .co-card { position: absolute; top: 150px; height: 610px; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 50px -30px rgba(15,18,30,.35); }
+  .co-raw { left: 96px; width: 820px; background: #fff; border: 1px solid var(--line); transition: opacity .6s, filter .6s; }
+  .sc12.k1 .co-raw { opacity: .4; filter: grayscale(1); }
+  .co-h { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--line); }
+  .co-h b { font-size: 20px; font-weight: 650; }
+  .co-no, .co-yes { font: 700 12.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
+  .co-no { color: #b4232a; background: var(--red-soft); } .co-yes { color: #065f46; background: #d1fae5; }
+  .co-code { flex: 1; overflow: hidden; position: relative; }
+  .co-code::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 80px; background: linear-gradient(transparent, #fff); }
+  .co-code pre { margin: 0; padding: 14px 22px; font: 12.5px/1.6 var(--mono); color: #8a8f9c; white-space: pre; }
+  .sc12 .co-code pre { animation: coScroll 14s linear infinite; }
+  @keyframes coScroll { to { transform: translateY(-50%); } }
+  .co-meter { display: flex; align-items: baseline; gap: 10px; padding: 16px 22px; border-top: 1px solid var(--line); font: 700 30px var(--mono); }
+  .co-meter small { margin-left: auto; font-family: "Segoe UI", system-ui, sans-serif; font-size: 14.5px; font-weight: 500; color: var(--muted); }
+  .co-raw .co-meter > span { color: #b4232a; }
+  .co-list { left: 960px; width: 864px; background: #0b0e16; color: #e6e8ee; border: 1px solid rgba(96,165,250,.25); opacity: 0; transform: translateX(30px); transition: opacity .6s, transform .8s var(--ease); }
+  .sc12.k1 .co-list { opacity: 1; transform: none; }
+  .co-list .co-h, .co-list .co-meter { border-color: rgba(255,255,255,.08); }
+  .co-list .co-h b { color: #fff; }
+  .co-list .co-meter > span { color: #6ee7b7; } .co-list .co-meter small { color: #8e98ad; }
+  .co-lines { margin: 0; padding: 18px 24px; flex: 1; font: 16.5px/1.8 var(--mono); }
+  .co-lines .ln { display: block; opacity: 0; transform: translateX(-8px); transition: opacity .35s, transform .5s var(--ease); transition-delay: calc(var(--i) * .12s + .4s); }
+  .sc12.k1 .co-lines .ln { opacity: 1; transform: none; }
+  .co-lines .n { color: #60a5fa; } .co-lines .s { color: #a7f3d0; } .co-lines .m { color: #6b7a99; }
+
+  .co-dev { position: absolute; left: 96px; top: 170px; width: 520px; padding: 22px; border-radius: 20px; background: #fff; border: 1px solid var(--line); box-shadow: 0 20px 40px -28px rgba(15,18,30,.4); }
+  .co-dev b, .co-be b { display: block; font-size: 20px; font-weight: 650; margin-bottom: 14px; }
+  .co-thumb { position: relative; height: 250px; border-radius: 12px; border: 1px solid #ececf0; overflow: hidden;
+    background: linear-gradient(#f3f4f7 0 34px, #fff 34px); }
+  .co-thumb i { position: absolute; height: 12px; border-radius: 6px; background: #e6e8ee; }
+  .co-thumb .face { position: absolute; left: 24px; top: 56px; width: 70px; height: 70px; background: #000; }
+  .co-stay { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 6px 12px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-weight: 650; font-size: 15px; }
+  .co-wire { position: absolute; left: 640px; top: 330px; width: 560px; height: 40px; }
+  .co-wire path { fill: none; stroke: #9aa4ba; stroke-width: 2; stroke-dasharray: 4 8; }
+  .co-pk { position: absolute; left: 640px; top: 236px; width: 380px; padding: 14px 16px; border-radius: 12px; background: #0f1320; color: #cdd3e1; font: 14.5px/1.6 var(--mono); opacity: 0; }
+  .co-pk .k { color: #93c5fd; } .co-pk .s { color: #a7f3d0; } .co-pk .t { color: #fbbf24; }
+  .sc12.k2 .co-pk { animation: coPk 1.8s var(--ease-io) .3s both; }
+  @keyframes coPk { 0% { opacity: 0; transform: translateX(-20px); } 20% { opacity: 1; } 100% { opacity: 1; transform: translateX(170px); } }
+  .co-be { position: absolute; left: 1220px; top: 170px; width: 604px; padding: 22px; border-radius: 20px; background: #fff; border: 1px solid var(--line); box-shadow: 0 20px 40px -28px rgba(15,18,30,.4); }
+  .co-be code { font: 600 15px var(--mono); color: var(--blue); }
+  .co-q { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid #f1f1f4; font-size: 17px; color: var(--ink-2); }
+  .co-q span:last-child { font: 700 13px var(--mono); color: var(--muted); background: #f0f1f4; padding: 3px 10px; border-radius: 999px; opacity: 0; transition: opacity .3s; }
+  .sc12.k2 .co-q span:last-child { opacity: 1; }
+  .sc12.k2 .co-q:nth-of-type(2) span:last-child { transition-delay: 1.4s; } .sc12.k2 .co-q:nth-of-type(3) span:last-child { transition-delay: 1.7s; }
+  .sc12.k2 .co-q:nth-of-type(4) span:last-child { transition-delay: 2s; }
+  .co-res { margin-top: 10px; padding: 14px 16px; border-radius: 12px; background: var(--green-soft); color: #14532d; font-size: 17px; font-weight: 650; opacity: 0; transition: opacity .4s 2.4s; }
+  .sc12.k2 .co-res { opacity: 1; }
+  .co-when { position: absolute; left: 1220px; top: 600px; width: 604px; padding: 16px 20px; border-radius: 14px; border: 1.5px dashed #c9ccd4; font-size: 16px; color: var(--ink-2); line-height: 1.45; }
+
+  .co-calls { position: absolute; left: 96px; top: 170px; width: 1728px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 22px; }
+  .co-call { padding: 22px; border-radius: 18px; background: #fff; border: 1px solid var(--line); box-shadow: 0 16px 34px -26px rgba(15,18,30,.4);
+    opacity: 0; transform: translateY(14px); transition: opacity .45s, transform .7s var(--ease); transition-delay: calc(var(--i) * .15s); }
+  .sc12.k3 .co-call { opacity: 1; transform: none; }
+  .co-call b { display: block; font-size: 21px; font-weight: 650; }
+  .co-call .f { display: inline-block; margin: 12px 0 10px; font: 600 14px var(--mono); color: var(--blue); background: var(--blue-soft); padding: 4px 10px; border-radius: 999px; }
+  .co-call small { display: block; font-size: 16px; line-height: 1.4; color: var(--ink-2); }
+  .co-call.zero { border-color: rgba(22,163,74,.5); } .co-call.zero .f { color: var(--green); background: var(--green-soft); }
+  .co-cache { position: absolute; left: 96px; top: 450px; width: 1180px; opacity: 0; transition: opacity .5s 1s; }
+  .sc12.k3 .co-cache { opacity: 1; }
+  .co-cache b { font-size: 20px; font-weight: 650; }
+  .co-bar { display: flex; height: 58px; margin-top: 14px; border-radius: 12px; overflow: hidden; font-size: 16px; font-weight: 650; }
+  .co-bar span { display: grid; place-items: center; transition: flex-grow 1s var(--ease) 1.2s; }
+  .co-bar .a { flex-grow: 0.01; background: #dbe7ff; color: #1e3a8a; } .co-bar .b { flex-grow: 1; background: #fdecc8; color: #7a4a00; }
+  .sc12.k3 .co-bar .a { flex-grow: 1.6; }
+  .co-cache small { display: block; margin-top: 8px; font-size: 14px; color: var(--muted); }
+
+  .co-rec { position: absolute; left: 96px; top: 160px; width: 640px; padding: 34px 38px; border-radius: 8px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 30px 60px -30px rgba(15,18,30,.4); font-family: var(--mono); }
+  .co-rec .t { font: 700 14px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  .co-rec .r { display: flex; gap: 12px; align-items: baseline; margin-top: 18px; font-size: 21px; }
+  .co-rec .r i { flex: 1; border-bottom: 2px dotted #d4d6dd; transform: translateY(-6px); }
+  .co-rec hr { border: 0; border-top: 2px dashed #d4d6dd; margin: 28px 0 8px; }
+  .co-rec .tot { font-size: 30px; font-weight: 700; }
+  .co-rec .tot span:last-child { color: var(--green); font-size: 52px; }
+  .co-der { position: absolute; left: 800px; top: 160px; width: 1024px; display: grid; gap: 16px; }
+  .co-der div { display: flex; align-items: baseline; gap: 22px; padding: 24px 28px; border-radius: 18px; background: #fff; border: 1px solid var(--line);
+    opacity: 0; transform: translateX(20px); transition: opacity .5s, transform .8s var(--ease); transition-delay: calc(1.6s + var(--i) * .25s); }
+  .sc12.k4 .co-der div { opacity: 1; transform: none; }
+  .co-der b { font: 700 44px var(--mono); color: var(--ink); min-width: 300px; }
+  .co-der small { font-size: 19px; color: var(--ink-2); }
+
+  /* ── Scene 13: multi-tab comparison ── */
+  .mt-chat { position: absolute; left: 96px; top: 150px; width: 560px; height: 610px; padding: 20px; border-radius: 22px; background: #0b0e16; color: #e6e8ee;
+    border: 1px solid rgba(96,165,250,.2); box-shadow: 0 30px 60px -26px rgba(0,0,0,.5); }
+  .mt-head { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650; color: #fff; }
+  .mt-head svg { width: 26px; height: 26px; }
+  .mt-uw { display: flex; justify-content: flex-end; min-height: 84px; margin-top: 12px; }
+  .mt-user { max-width: 460px; padding: 11px 15px; border-radius: 16px 16px 4px 16px; background: linear-gradient(135deg, #3b7fe6, #36aee0); color: #fff; font-size: 16px; line-height: 1.4; align-self: flex-start; }
+  .mt-user:empty { visibility: hidden; }
+  .mt-ph { margin: 6px 0 8px; font: 700 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #6b7a99; opacity: 0; transition: opacity .4s; }
+  .mt-plan { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  .mt-plan li { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; column-gap: 10px; padding: 7px 11px; border-radius: 10px; background: rgba(255,255,255,.03);
+    font-size: 14.5px; color: #aab3c5; opacity: 0; transform: translateY(6px); transition: opacity .35s, transform .5s var(--ease), background .3s; transition-delay: calc(var(--i) * .1s); }
+  .mt-chat.planned .mt-ph, .mt-chat.planned .mt-plan li { opacity: 1; transform: none; }
+  .mt-plan .ck { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #3a4357; display: grid; place-items: center; font-size: 10px; color: #fff; }
+  .mt-plan li.act { background: rgba(96,165,250,.13); color: #fff; }
+  .mt-plan li.act .ck { border-color: #60a5fa; border-top-color: transparent; animation: spin 1s linear infinite; }
+  .mt-plan li.done { color: #e6e8ee; }
+  .mt-plan li.done .ck { background: #10b981; border-color: #10b981; }
+  .mt-plan li.done .ck::after { content: "\2713"; }
+  .mt-plan .tb { font: 600 11.5px var(--mono); padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.07); color: #93c5fd; }
+  .mt-plan .rs { grid-column: 2 / 4; font: 600 13px var(--mono); color: #6ee7b7; margin-top: 2px; }
+  .mt-plan .rs:empty { display: none; }
+  .mt-strip { position: absolute; left: 20px; right: 20px; bottom: 18px; height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 12px;
+    background: rgba(255,255,255,.05); font-size: 14.5px; color: #cfd6e4; }
+  .mt-strip i { width: 8px; height: 8px; border-radius: 50%; background: #60a5fa; animation: mtPulse 1.2s ease-in-out infinite; }
+  .mt-strip.done i { background: #10b981; animation: none; }
+  @keyframes mtPulse { 50% { opacity: .3; } }
+  .mt-br { position: absolute; left: 700px; top: 150px; width: 1124px; height: 610px; border-radius: 18px; background: #fff; border: 1px solid var(--line); overflow: hidden;
+    box-shadow: 0 30px 70px -30px rgba(15,18,30,.25); }
+  .mt-tabs { height: 46px; display: flex; align-items: flex-end; gap: 4px; padding: 0 12px; background: #eceef2; }
+  .mt-t { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 10px 10px 0 0; background: #e1e4ea; color: #5b6170; font-size: 14px; white-space: nowrap; animation: mtTab .4s var(--ease); }
+  .mt-t.on { background: #fff; color: var(--ink); font-weight: 600; }
+  .mt-t i { width: 10px; height: 10px; border-radius: 3px; background: var(--c, #9aa4ba); }
+  .mt-t em { font: 600 11px var(--mono); font-style: normal; color: #2563eb; background: #e8efff; padding: 1px 6px; border-radius: 5px; }
+  @keyframes mtTab { from { opacity: 0; transform: translateY(8px); } }
+  .mt-url { height: 44px; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .mt-url span { flex: 1; height: 30px; display: flex; align-items: center; padding: 0 14px; border-radius: 999px; background: #f1f3f6; font-size: 14px; color: #5b6170; }
+  .mt-page { position: absolute; left: 0; right: 0; top: 90px; bottom: 0; padding: 22px 30px; transition: opacity .5s, filter .5s; }
+  .sc13.k4 .mt-page { opacity: .45; filter: blur(2px); }
+  .mt-blank { height: 100%; display: grid; place-items: center; color: #9aa0ad; font-size: 17px; }
+  .mt-sh { display: flex; align-items: center; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid #f0f0f3; }
+  .mt-sh b { font-size: 23px; font-weight: 750; color: var(--c); }
+  .mt-sh .q { flex: 1; height: 40px; display: flex; align-items: center; padding: 0 14px; border: 1px solid #e0e0e6; border-radius: 10px; font-size: 15px; }
+  .mt-demo { font: 600 12px var(--mono); color: #9a6700; background: #fff6db; padding: 3px 8px; border-radius: 6px; }
+  .mt-pr { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 22px; padding: 18px 0; border-bottom: 1px solid #f3f3f5; }
+  .mt-img { position: relative; width: 96px; height: 116px; border-radius: 12px; background: #f3f4f7; }
+  .mt-img::after { content: ""; position: absolute; left: 30px; top: 18px; width: 36px; height: 78px; border-radius: 9px; background: #2b2f38; box-shadow: inset 0 0 0 3px #4a505c; }
+  .mt-pn { font-size: 18px; font-weight: 600; } .mt-pn small { display: block; margin-top: 6px; font-size: 14px; font-weight: 400; color: #8a8f9c; }
+  .mt-pp { position: relative; font-size: 27px; font-weight: 700; padding: 6px 12px; border-radius: 10px; transition: box-shadow .4s, background .4s; }
+  .mt-pp.hl { background: #e8efff; box-shadow: 0 0 0 3px rgba(37,99,235,.6); }
+  .mt-pp.hl::after { content: "read_page"; position: absolute; right: 0; top: -24px; font: 600 12px var(--mono); color: #2563eb; }
+  .mt-cmp { position: absolute; left: 50%; top: 120px; width: 760px; padding: 26px 30px; border-radius: 18px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 30px 70px -20px rgba(15,18,30,.45); opacity: 0; transform: translate(-50%, 20px); transition: opacity .5s .3s, transform .8s var(--ease) .3s; }
+  .sc13.k4 .mt-cmp { opacity: 1; transform: translate(-50%, 0); }
+  .mt-cmp .k { font: 700 12.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--blue); }
+  .mt-cmp h3 { margin: 10px 0 20px; font-size: 28px; font-weight: 650; }
+  .mt-bar { display: grid; grid-template-columns: 110px 1fr 120px; align-items: center; gap: 16px; margin-top: 12px; font-size: 17px; }
+  .mt-bar i { height: 26px; border-radius: 8px; background: #dfe3ea; width: 0; transition: width 1s var(--ease) .8s; }
+  .mt-bar b { text-align: right; font-weight: 700; }
+  .mt-bar.win i { background: #10b981; } .mt-bar.win b, .mt-bar.win span { color: #047857; font-weight: 700; }
+  .sc13.k4 .mt-bar i { width: var(--w); }
+  .mt-cmp small { display: block; margin-top: 18px; font-size: 15px; color: var(--muted); }
+
+  /* ── Scene 14: integrations (Google) ── */
+  .sc14 .giA { opacity: 1; }
+  .sc14.k2 .giA { opacity: 0; transform: translateY(-24px); }
+  .sc14.k2 .giB { opacity: 1; }
+  .gi-dash { position: absolute; left: 96px; top: 150px; width: 1150px; height: 610px; display: grid; grid-template-columns: 230px 1fr; overflow: hidden; border-radius: 20px;
+    background: #05070c; color: #e6e8ee; border: 1px solid rgba(96,165,250,.18); box-shadow: 0 30px 60px -26px rgba(0,0,0,.5); }
+  .gi-side { padding: 24px 16px; border-right: 1px solid rgba(255,255,255,.06); }
+  .gi-brand { margin: 0 8px 22px; font-size: 17px; font-weight: 700; color: #fff; }
+  .gi-nav div { margin-bottom: 4px; padding: 10px 12px; border-radius: 10px; font-size: 15px; color: #8e98ad; }
+  .gi-nav .on { background: rgba(96,165,250,.13); color: #fff; }
+  .gi-main { padding: 34px 40px; }
+  .gi-main h2 { margin: 0; font-size: 32px; font-weight: 650; color: #fff; }
+  .gi-main .sub { margin: 8px 0 24px; max-width: 760px; font-size: 16.5px; line-height: 1.45; color: #8e98ad; }
+  .gi-card { display: grid; grid-template-columns: 64px 1fr; gap: 18px; padding: 26px; border-radius: 18px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); }
+  .gi-ico { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 16px; background: rgba(96,165,250,.14); color: #93c5fd; }
+  .gi-pill { display: inline-block; padding: 4px 11px; border-radius: 999px; font-size: 13px; font-weight: 650; background: rgba(255,255,255,.08); color: #aab3c5; transition: background .3s, color .3s; }
+  .gi-pill.on { background: rgba(16,185,129,.18); color: #6ee7b7; }
+  .gi-card h3 { margin: 10px 0 6px; font-size: 22px; color: #fff; }
+  .gi-card p { margin: 0; font-size: 15.5px; color: #8e98ad; }
+  .gi-btn { display: inline-flex; align-items: center; gap: 10px; height: 46px; margin-top: 18px; padding: 0 18px; border-radius: 12px; background: #fff; color: #1f2937; font-size: 16px; font-weight: 650; }
+  .gi-btn.press { animation: press2 .6s both; }
+  .gi-btn.gone { display: none; }
+  .gi-off { display: none; margin-top: 18px; height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(248,113,113,.4); color: #fca5a5; font-size: 14.5px; font-weight: 600; align-items: center; }
+  .gi-off.on { display: inline-flex; }
+  .gi-perms { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .gi-perms div { padding: 16px 18px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); font-size: 15.5px; color: #cfd6e4; }
+  .gi-perms code { display: block; margin-top: 6px; font: 13px var(--mono); color: #6b7a99; }
+  .gi-pop { position: absolute; left: 1290px; top: 170px; width: 534px; padding: 26px 28px; border-radius: 20px; background: #fff; border: 1px solid var(--line);
+    box-shadow: 0 30px 70px -24px rgba(15,18,30,.45); opacity: 0; transform: translateY(16px); transition: opacity .5s, transform .7s var(--ease); }
+  .sc14.k1 .gi-pop { opacity: 1; transform: none; }
+  .sc14.k1 .gi-pop.closed { opacity: 0; transform: translateY(-10px); }
+  .gi-pop .host { font: 600 13.5px var(--mono); color: var(--muted); }
+  .gi-pop > b { display: block; margin: 10px 0 4px; font-size: 22px; font-weight: 650; }
+  .gi-acc { display: flex; align-items: center; gap: 12px; margin: 12px 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 16px; }
+  .gi-av { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: #2563eb; color: #fff; font-weight: 700; }
+  .gi-allow { height: 46px; margin-top: 16px; display: grid; place-items: center; border-radius: 12px; background: #2563eb; color: #fff; font-size: 16.5px; font-weight: 650; }
+  .gi-allow.press { animation: press2 .6s both; box-shadow: 0 0 0 4px rgba(37,99,235,.25); }
+  .gi-chat { position: absolute; left: 96px; top: 150px; width: 640px; height: 610px; padding: 22px; border-radius: 22px; background: #0b0e16; color: #e6e8ee;
+    border: 1px solid rgba(96,165,250,.2); box-shadow: 0 30px 60px -26px rgba(0,0,0,.5); }
+  .gi-strip { display: flex; align-items: center; gap: 10px; height: 42px; margin-top: 12px; padding: 0 14px; border-radius: 12px; background: rgba(255,255,255,.05);
+    font-size: 14.5px; color: #cfd6e4; opacity: 0; transition: opacity .4s; }
+  .gi-strip.on { opacity: 1; }
+  .gi-strip i { width: 8px; height: 8px; border-radius: 50%; background: #60a5fa; animation: mtPulse 1.2s ease-in-out infinite; }
+  .gi-strip.done i { background: #10b981; animation: none; }
+  .gi-conf { margin-top: 14px; padding: 22px; border-radius: 18px; background: #05070c; border: 1px solid rgba(147,197,253,.25); opacity: 0; transform: translateY(10px); transition: opacity .5s .2s, transform .7s var(--ease) .2s; }
+  .sc14.k3 .gi-conf { opacity: 1; transform: none; }
+  .sc14.k4 .gi-conf { display: none; }
+  .gi-conf b { display: block; font-size: 20px; color: #fff; }
+  .gi-conf .ev { margin: 14px 0 16px; padding: 14px 16px; border-radius: 12px; background: rgba(255,255,255,.06); font-size: 17px; line-height: 1.55; }
+  .gi-conf .ev div:first-child { font-weight: 650; color: #fff; }
+  .gi-conf .row2 { display: flex; gap: 10px; }
+  .gi-conf .row2 span { flex: 1; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1px solid rgba(255,255,255,.14); font-size: 16px; font-weight: 650; }
+  .gi-conf .row2 span:first-child { border: 0; background: linear-gradient(135deg, #8bbdf6, #3b7fe6 50%, #36aee0); }
+  .gi-conf .row2 span.press { animation: press2 .6s both; box-shadow: 0 0 0 4px rgba(96,165,250,.3); }
+  .gi-msg { display: none; margin-top: 14px; padding: 16px 18px; border-radius: 16px; background: rgba(255,255,255,.05); font-size: 17px; line-height: 1.55; }
+  .sc14.k4 .gi-msg { display: block; animation: rowIn .6s var(--ease) .2s both; }
+  .gi-msg a { color: #93c5fd; text-decoration: underline; }
+  #gdD { left: 800px; }
+  .sc14 #gdD .ev.new { opacity: 0; transform: scale(.85); transition: opacity .5s, transform .7s var(--ease); }
+  .sc14.k4 #gdD .ev.new { opacity: 1; transform: none; transition-delay: .7s; }
+  .gi-act { position: absolute; left: 1290px; top: 150px; width: 534px; padding: 18px 20px; border-radius: 14px; background: #0f1320; color: #cdd3e1; font: 14.5px/1.65 var(--mono);
+    opacity: 0; transform: translateY(12px); transition: opacity .5s .3s, transform .7s var(--ease) .3s; }
+  .sc14.k3 .gi-act { opacity: 1; transform: none; }
+  .gi-act .k { color: #93c5fd; } .gi-act .s { color: #a7f3d0; }
+  .gi-notes { position: absolute; left: 1290px; top: 420px; width: 534px; display: grid; gap: 12px; }
+  .gi-notes div { font-size: 18px; line-height: 1.4; color: var(--ink-2); opacity: 0; transform: translateX(-10px); transition: opacity .4s, transform .6s var(--ease); }
+  .gi-notes div::before { content: "\2713  "; color: var(--green); font-weight: 700; }
+  .sc14.k4 .gi-notes div { opacity: 1; transform: none; transition-delay: calc(1.2s + var(--i) * .2s); }
+
   /* ── Controls ── */
   /* bottom-right, fades away while the mouse is still (shows again on any movement) */
   .ctrl { position: fixed; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px;
@@ -622,6 +1086,226 @@
           <div>One password decrypted, only while the vault is unlocked</div>
           <div>Never sent to the AI · the field reaches it as value: null</div>
         </div>
+      </div>
+    </section>
+
+    <!-- Scene 10: Google Calendar -->
+    <section class="layer L10">
+      <div class="cpane cA">
+        <div class="ctask"><small>You</small>
+          <div class="q">Book a table at Olive for Saturday evening, when I'm <span class="kw">free</span>.</div>
+          <hr><small>Tools offered to the agent</small>
+          <div class="tools"><span>click</span><span>type_text</span><span>open_url</span><span>read_page</span><span>ask_user</span><span>task_complete</span><span>…</span><span class="cal">check_calendar</span><span class="cal">add_calendar_event</span></div>
+        </div>
+        <svg class="carrow" viewBox="0 0 84 40"><path d="M4 20 H80"/></svg>
+        <div class="cask"><b>Connect Google Calendar?</b>
+          <p>PrivSight only sees when you are busy (never event names, people or places) and adds events only after you click Add. The sign-in stays in Chrome and is never sent to the AI.</p>
+          <div class="row2"><span>Connect</span><span>Not now</span></div></div>
+        <div class="cgoog"><div class="host">accounts.google.com</div><b>PrivSight wants to</b>
+          <div class="perm"><i>&#x2713;</i><div>See when you are busy<code>calendar.freebusy</code></div></div>
+          <div class="perm"><i>&#x2713;</i><div>Create events, after you click Add<code>calendar.events.owned</code></div></div></div>
+        <div class="ctoken"><b>access_token</b><small>Kept in chrome.storage.session: memory only, gone when Chrome closes. Used only by the service worker.</small></div>
+      </div>
+      <div class="cpane cB">
+        <div class="gday" id="gdA"></div>
+        <svg class="cflow" viewBox="0 0 454 40"><path d="M4 20 H66 M390 20 H450"/></svg>
+        <div class="cfilter"><b>POST /freeBusy</b><small>Google returns start and end times. Nothing else is read.</small></div>
+        <div class="gday" id="gdB"></div>
+        <svg class="cbound" viewBox="0 0 4 600" preserveAspectRatio="none"><line x1="2" y1="0" x2="2" y2="600" stroke="#0b0d12" stroke-width="3" stroke-dasharray="10 10"/></svg>
+        <div class="cbound-l">To the backend</div>
+        <div class="cpk"><span class="k">"type":</span> <span class="s">"step"</span>,<br><span class="k">"tool_result":</span> <span class="s">"Busy times (Asia/Kolkata), nothing else is known about them: Sat 5 Dec: 13:00–14:00, 16:00–17:00, 18:00–19:30."</span></div>
+        <div class="cbe"><b>Actor</b><small>Picks a free slot from the text: <span class="cok">20:00–21:30 ✓</span></small></div>
+      </div>
+      <div class="cpane cC">
+        <div class="cconf"><b>Add to your Google Calendar?</b>
+          <div class="evx"><div>Dinner at Olive</div><div>Sat 5 Dec, 20:00–21:30</div><div>Olive Bistro, Bandra</div></div>
+          <div class="row2"><span>Add</span><span>Cancel</span></div></div>
+        <div class="gday" id="gdC"></div>
+        <div class="cchecks">
+          <div>Added only after your click</div>
+          <div>Real values for [NAME_1]-style tokens are filled in on the device</div>
+          <div>The event link is shown to you, not sent to the AI</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scene 11: selective redaction (review mode) -->
+    <section class="layer L11">
+      <div class="cpane rS">
+        <div class="rset"><div class="crumb">Dashboard · Tasks</div>
+          <h3>Review before sending</h3><div class="sub">See what the AI would get and choose what it may see</div>
+          <div class="rline"><div><b>Review the next step</b><small>Also with <span class="kbd">Alt+R</span> on any page</small></div><div class="sw"></div></div>
+          <div class="rsites"><b>Always review on these sites</b><div class="chips2"><span>novabank.example ×</span></div></div>
+        </div>
+        <div class="rmodes">
+          <div class="m1"><b>Off</b><small>Everything detected is redacted. Nothing to decide.</small></div>
+          <div class="m2"><b>Review the next step</b><small>You choose once; the step after is fully redacted again.</small></div>
+          <div class="m3"><b>Always on a site</b><small>You choose the first time; your choices are reused on that page.</small></div>
+          <div class="m4"><b>When the agent asks</b><small>If it truly needs a hidden value, it asks first. You can say no.</small></div>
+        </div>
+      </div>
+      <div class="cpane rR">
+        <div class="rpage" id="rpage">
+          <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url">novabank.example/profile</div></div>
+          <div class="rban">Review mode: click a red mask to let the AI see it · select text and press “Redact this” to hide more</div>
+          <div class="rcard rc1">
+            <div class="rphoto"><span class="mk" data-r="face"></span></div>
+            <div class="rname"><span class="rv">Rahul Sharma<span class="mk" data-r="name"></span></span></div>
+            <div class="rsub">Premium account</div>
+            <div class="rrow rr1"><i>Phone</i><span class="rv">+91 98765 43210<span class="mk" data-r="phone"></span></span></div>
+            <div class="rrow rr2"><i>Email</i><span class="rv">rahul.sharma@example.com<span class="mk" data-r="email"></span></span></div>
+            <div class="rrow rr3"><i>Aadhaar</i><span class="rv">2345 6789 0124<span class="mk lock" data-r="aadhaar"><span class="lk">&#x1F512;</span></span></span></div>
+            <div class="rtip" id="rtip">Aadhaar: always hidden from the AI</div>
+            <span class="rbtn">Update profile</span>
+          </div>
+          <div class="rcard rc2"><div class="k">LATEST STATEMENT</div><div class="t">November 2026</div>
+            <div class="d">Account ending <span class="rv">4821<span class="rsel" id="rsel"></span><span class="mk c" data-r="custom"></span></span> · 30 transactions</div>
+            <span class="rredact" id="rredact">Redact this</span>
+            <span class="rbtn">Download statement</span></div>
+          <div class="rflash"></div>
+        </div>
+        <div class="rpanel" id="rpanel"><h4>Review before sending</h4>
+          <p class="help">Red items are hidden from the AI. Click an item (here or on the page) to let the AI see it. 🔒 items can't be shown.</p>
+          <div class="rcounts"><span class="cm" id="rcm">5 masked</span><span class="ca" id="rca">0 allowed</span></div>
+          <ul class="rlist">
+            <li data-r="name"><i></i><span class="ty">Name</span><span class="lab">R•••a</span><span class="st">masked</span></li>
+            <li data-r="phone"><i></i><span class="ty">Phone</span><span class="lab">+•••0</span><span class="st">masked</span></li>
+            <li data-r="email"><i></i><span class="ty">Email</span><span class="lab">r•••@e•••.com</span><span class="st">masked</span></li>
+            <li data-r="aadhaar"><i></i><span class="ty">Aadhaar</span><span class="lab">Aadhaar</span><span class="st">🔒</span></li>
+            <li data-r="face"><i></i><span class="ty">Face</span><span class="lab">Face 1</span><span class="st">masked</span></li>
+            <li data-r="custom" class="c"><i></i><span class="ty">Your selection</span><span class="lab">4•••1</span><span class="st">masked</span></li>
+          </ul>
+          <div class="ract"><span>Redact all</span><span>Allow all</span><span>Cancel</span><span class="send" id="rsend">Send to AI</span></div>
+        </div>
+        <div class="rcur" id="rcur"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M4 2 L4 20 L9 15 L12.5 22 L15.5 20.5 L12 13.8 L19 13.8 Z" fill="#fff" stroke="#0b0d12" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div class="cpane rF">
+        <div class="rres">
+          <div class="hd"><span>On the page</span><span>Your choice</span><span>Sent to the AI</span></div>
+          <div class="rrw allow" style="transition-delay:.1s"><span>Name</span><span class="ch g">Allowed</span><code>Rahul Sharma</code></div>
+          <div class="rrw" style="transition-delay:.25s"><span>Phone</span><span class="ch r">Masked</span><code><span class="tok">[PHONE_1]</span></code></div>
+          <div class="rrw allow" style="transition-delay:.4s"><span>Email</span><span class="ch g">Allowed</span><code>rahul.sharma@example.com</code></div>
+          <div class="rrw" style="transition-delay:.55s"><span>Aadhaar</span><span class="ch r">&#x1F512; Locked</span><code><span class="tok">[AADHAAR_1]</span></code></div>
+          <div class="rrw" style="transition-delay:.7s"><span>Photo</span><span class="ch r">Masked</span><code><span class="blk"></span>black box in the screenshot</code></div>
+          <div class="rrw" style="transition-delay:.85s"><span>“4821”</span><span class="ch r">You redacted</span><code>Account ending <span class="tok">[CUSTOM_1]</span></code></div>
+        </div>
+        <div class="rshot"><div class="k">The screenshot, if the agent asks for one</div>
+          <div class="mini"><span class="b"></span><span class="g">Rahul Sharma</span><br>Phone [PHONE_1]<br>Email <span class="g">rahul.sharma@example.com</span><br>Aadhaar [AADHAAR_1]</div>
+          <small>Only the two items you clicked are readable. Everything else, including anything the review never showed, stays redacted.</small></div>
+      </div>
+    </section>
+
+    <!-- Scene 12: cost efficiency -->
+    <section class="layer L12">
+      <div class="cpane coA">
+        <div class="co-card co-raw"><div class="co-h"><b>The page's raw HTML</b><span class="co-no">Never sent</span></div>
+          <div class="co-code"><pre id="coRaw"></pre></div>
+          <div class="co-meter"><span><span id="coRawN">0</span>+</span><span>tokens</span><small>a large store page (illustrative)</small></div></div>
+        <div class="co-card co-list"><div class="co-h"><b>What PrivSight sends</b><span class="co-yes">Sent</span></div>
+          <pre class="co-lines"><span class="ln m" style="--i:0">PAGE: iPhone 16 - Search results | store.example/s?q=iphone+16</span><span class="ln " style="--i:1"><span class="n">0</span> a "Store"</span><span class="ln " style="--i:2"><span class="n">1</span> input ph="Search products"</span><span class="ln " style="--i:3"><span class="n">2</span> button "Search"</span><span class="ln " style="--i:4"><span class="n">3</span> a <span class="s">"Apple iPhone 16 (128 GB) - Black"</span></span><span class="ln " style="--i:5"><span class="n">4</span> button "Add to cart"</span><span class="ln " style="--i:6"><span class="n">5</span> a <span class="s">"Apple iPhone 16 (256 GB) - Teal"</span></span><span class="ln " style="--i:7"><span class="n">6</span> button "Add to cart"</span><span class="ln " style="--i:8"><span class="n">7</span> select "Sort by: Featured"</span><span class="ln " style="--i:9"><span class="n">8</span> a "Next"</span><span class="ln m" style="--i:10">div (no label): 9,10,11</span></pre>
+          <div class="co-meter"><span id="coListN">0</span><span>tokens</span><small>per query on average, measured</small></div></div>
+      </div>
+      <div class="cpane coB">
+        <div class="co-dev"><b>On your device</b>
+          <div class="co-thumb"><span class="face"></span><i style="left:110px;top:64px;width:180px"></i><i style="left:110px;top:90px;width:120px"></i>
+            <i style="left:24px;top:150px;width:300px"></i><i style="left:24px;top:176px;width:240px"></i><i style="left:24px;top:202px;width:280px"></i></div>
+          <span class="co-stay">&#x1F512; Sanitized screenshot stays here</span></div>
+        <svg class="co-wire" viewBox="0 0 560 40"><path d="M0 20 H560"/></svg>
+        <div class="co-pk"><span class="k">"type":</span> <span class="s">"step"</span>,<br><span class="k">"elements":</span> [ … 11 lines … ],<br><span class="k">"screenshot_available":</span> <span class="t">true</span></div>
+        <div class="co-be"><b>Backend · <code>vision_gate()</code></b>
+          <div class="co-q"><span>Fewer than 3 elements?</span><span>no</span></div>
+          <div class="co-q"><span>Over 40 % of them unlabeled?</span><span>no</span></div>
+          <div class="co-q"><span>Agent stuck on this page?</span><span>no</span></div>
+          <div class="co-res">No screenshot requested · images sent: 0</div></div>
+        <div class="co-when">If one is needed: a single 768 px JPEG, once per page, at most 6 per task. With DeepSeek (text-only), vision is off: no images at all.</div>
+      </div>
+      <div class="cpane coC">
+        <div class="co-calls">
+          <div class="co-call" style="--i:0"><b>Planner</b><span class="f">once per task</span><small>Up to 7 short to-dos.</small></div>
+          <div class="co-call" style="--i:1"><b>Actor</b><span class="f">1 tool call per step</span><small>Sees the compact list and its notes.</small></div>
+          <div class="co-call" style="--i:2"><b>Reader</b><span class="f">only when reading</span><small>Up to 6,000 characters of page text, turned into short notes.</small></div>
+          <div class="co-call" style="--i:3"><b>Compare</b><span class="f">1 text-only call</span><small>Combines results already collected.</small></div>
+          <div class="co-call zero" style="--i:4"><b>Tabs and auto-reads</b><span class="f">0 LLM calls</span><small>Decided by the to-do list itself.</small></div>
+        </div>
+        <div class="co-cache"><b>Every call starts the same way, so the provider caches it</b>
+          <div class="co-bar"><span class="a">System prompt + tools (identical every call)</span><span class="b">This step: page + notes</span></div>
+          <small>Not to scale.</small></div>
+      </div>
+      <div class="cpane coD">
+        <div class="co-rec"><div class="t">PrivSight · LLM usage</div>
+          <div class="r"><span>Provider</span><i></i><span>DeepSeek</span></div>
+          <div class="r"><span>Queries</span><i></i><span id="coQ">0</span></div>
+          <div class="r"><span>Tokens</span><i></i><span id="coT">0</span></div>
+          <hr><div class="r tot"><span>Total</span><i></i><span id="coUSD">$0.00</span></div></div>
+        <div class="co-der">
+          <div style="--i:0"><b>$0.0003</b><small>per query</small></div>
+          <div style="--i:1"><b>≈ 2,611</b><small>tokens per query</small></div>
+          <div style="--i:2"><b>≈ 3,400</b><small>queries for one dollar</small></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scene 13: multi-tab comparison -->
+    <section class="layer L13">
+      <div class="mt-chat" id="mtChat">
+        <div class="mt-head"><svg viewBox="0 0 100 100"><use href="#robot"/></svg>PrivSight</div>
+        <div class="mt-uw"><div class="mt-user" id="mtTyped"></div></div>
+        <div class="mt-ph">Plan · 7 steps</div>
+        <ol class="mt-plan" id="mtPlan"></ol>
+        <div class="mt-strip" id="mtStripBox"><i></i><span id="mtStrip"></span></div>
+      </div>
+      <div class="mt-br">
+        <div class="mt-tabs" id="mtTabs"></div>
+        <div class="mt-url"><span id="mtUrl"></span></div>
+        <div class="mt-page" id="mtPage"></div>
+        <div class="mt-cmp"><div class="k">compare · one text-only call, no browsing</div>
+          <h3>Lowest price: Flipkart, ₹65,999</h3>
+          <div class="mt-bar win"><span>Flipkart</span><i style="--w:60%"></i><b>₹65,999</b></div>
+          <div class="mt-bar"><span>Croma</span><i style="--w:75%"></i><b>₹67,490</b></div>
+          <div class="mt-bar"><span>Amazon</span><i style="--w:99%"></i><b>₹69,900</b></div>
+          <small>₹3,901 less than Amazon · demo prices, for illustration</small></div>
+      </div>
+    </section>
+
+    <!-- Scene 14: integrations (Google) -->
+    <section class="layer L14">
+      <div class="cpane giA">
+        <div class="gi-dash">
+          <div class="gi-side"><div class="gi-brand">PrivSight</div>
+            <div class="gi-nav"><div>Overview</div><div>Tasks</div><div>Saved logins</div><div class="on">Google Calendar</div><div>Memory</div></div></div>
+          <div class="gi-main"><h2>Google Calendar</h2>
+            <div class="sub">Let the agent find when you're free and add bookings you approve. The sign-in stays in Chrome and never reaches PrivSight's server or the AI.</div>
+            <div class="gi-card"><div class="gi-ico"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8.5 15l2 2 4-4"/></svg></div>
+              <div><span class="gi-pill" id="giPill">Not connected</span><h3>Google Calendar</h3><p id="giText">Sign in to let the agent check when you're free and add events you approve.</p>
+                <span class="gi-btn" id="giBtn"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.650z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.150 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Sign in with Google</span><span class="gi-off" id="giOff">Disconnect</span></div></div>
+            <div class="gi-perms"><div>See when you are busy<code>calendar.freebusy</code></div><div>Add events, after you click Add<code>calendar.events.owned</code></div></div>
+          </div>
+        </div>
+        <div class="gi-pop" id="giPop"><div class="host">accounts.google.com</div><b>Sign in to PrivSight</b>
+          <div class="gi-acc"><span class="gi-av">Y</span>you@gmail.com</div>
+          <div class="perm"><i>&#x2713;</i><div>See when you are busy<code>calendar.freebusy</code></div></div>
+          <div class="perm"><i>&#x2713;</i><div>Create events you own<code>calendar.events.owned</code></div></div>
+          <div class="gi-allow" id="giAllow">Allow</div></div>
+        <div class="xcur" id="giCur"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M4 2 L4 20 L9 15 L12.5 22 L15.5 20.5 L12 13.8 L19 13.8 Z" fill="#fff" stroke="#0b0d12" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div class="cpane giB">
+        <div class="gi-chat">
+          <div class="mt-head"><svg viewBox="0 0 100 100"><use href="#robot"/></svg>PrivSight</div>
+          <div class="mt-uw"><div class="mt-user" id="giTyped"></div></div>
+          <div class="gi-strip" id="giStrip"><i></i><span id="giStripT"></span></div>
+          <div class="gi-conf"><b>Add to your Google Calendar?</b>
+            <div class="ev"><div>Dentist appointment</div><div>Fri 4 Dec, 17:00–18:00</div></div>
+            <div class="row2"><span id="giAdd">Add</span><span>Cancel</span></div></div>
+          <div class="gi-msg">&#x1F4C5; Added to your calendar: <b>Dentist appointment</b>, Fri 4 Dec, 17:00–18:00 · <a>Open in Google Calendar</a></div>
+        </div>
+        <div class="gday" id="gdD"></div>
+        <div class="gi-act"><span class="k">add_calendar_event</span> {<br>&nbsp;&nbsp;<span class="k">"title":</span> <span class="s">"Dentist appointment"</span>,<br>&nbsp;&nbsp;<span class="k">"start":</span> <span class="s">"2026-12-04T17:00:00+05:30"</span>,<br>&nbsp;&nbsp;<span class="k">"end":</span> <span class="s">"2026-12-04T18:00:00+05:30"</span><br>}</div>
+        <div class="gi-notes">
+          <div style="--i:0">Added only after your click</div>
+          <div style="--i:1">Created in your primary Google Calendar</div>
+          <div style="--i:2">The event link stays in your chat, not with the AI</div>
+        </div>
+        <div class="xcur" id="giCur2"><svg viewBox="0 0 24 24" width="30" height="30"><path d="M4 2 L4 20 L9 15 L12.5 22 L15.5 20.5 L12 13.8 L19 13.8 Z" fill="#fff" stroke="#0b0d12" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
       </div>
     </section>
 
@@ -923,6 +1607,43 @@
       { h: 'One click fills it. You press Sign in.', p: '', d: 3400 },
     ] },
     { title: '', steps: [{ h: '', p: '', d: 5000 }] },
+    { title: 'Google Calendar, busy times only', steps: [
+      { h: 'Calendar tools appear only when the task needs them.', p: '“Free” is one of the trigger words (calendar, schedule, busy, slot, meeting…). It switches on two extra tools.', d: 3000 },
+      { h: 'The first time, it asks before connecting.', p: 'Google sign-in runs inside Chrome. The access token stays in the browser’s memory.', d: 3800 },
+      { h: 'It reads when you are busy, nothing else.', p: 'Google’s free/busy API returns start and end times only: no titles, people or places.', d: 3200 },
+      { h: 'The agent gets plain text, never the token.', p: 'The busy times go back with the next step. The agent picks a free slot from them.', d: 3200 },
+      { h: 'Nothing is added until you click Add.', p: '', d: 3800 },
+    ] },
+    { title: 'Selective redaction: you choose', steps: [
+      { h: 'Review mode is a setting you control.', p: 'Off by default: everything detected is redacted. Turn it on for the next step, or always for chosen sites.', d: 3400 },
+      { h: 'Every detected item gets a red mask.', p: 'Names, numbers, emails, IDs and faces. Nothing is sent while you review.', d: 3000 },
+      { h: 'Click a mask to let the AI see it.', p: 'Here: the name and the email. They turn green.', d: 3600 },
+      { h: 'Some things can never be shown.', p: 'Aadhaar, passwords, card numbers and one-time codes stay locked.', d: 3000 },
+      { h: 'Select text to hide something extra.', p: 'Anything the detector missed: select it and press “Redact this”.', d: 3600 },
+      { h: 'Send to AI.', p: 'The masks disappear and the page is captured with your choices.', d: 2800 },
+      { h: 'Only what you allowed reaches the AI.', p: 'Everything else arrives as a token or a black box.', d: 4600 },
+    ] },
+    { title: 'Cost efficiency', steps: [
+      { h: 'A web page is huge. We never send it.', p: 'Raw HTML carries markup, scripts, styles and hidden text: on a big store page, easily 100,000+ tokens.', d: 3800 },
+      { h: 'The agent gets a short, numbered list instead.', p: 'Only the interactive elements on screen, one line each. A whole query averages about 2,600 tokens, prompt included.', d: 3800 },
+      { h: 'Pictures only when the agent asks.', p: 'Each step only says a sanitized screenshot exists. The image stays on the device unless the text is not enough.', d: 3800 },
+      { h: 'Each job gets the smallest call that can do it.', p: 'Plan once, one tool call per step, cheap reads and compares, and no LLM call at all for tab switches.', d: 3800 },
+      { h: '721 queries for 21 cents.', p: 'Measured usage on DeepSeek: 1,882,736 tokens in total.', d: 4400 },
+    ] },
+    { title: 'Comparing across tabs', steps: [
+      { h: 'One question, three stores.', p: 'It plans before it opens anything: seven steps, one tab per store.', d: 4600 },
+      { h: 'Each store gets its own tab.', p: 'The panel always shows where it is: “Step 2 of 7”.', d: 2800 },
+      { h: 'It reads the price and writes it down.', p: 'The result is saved on that step, so the comparison never depends on an old page.', d: 2800 },
+      { h: 'Then the next store, and the next.', p: 'Every tab goes through the same on-device redaction.', d: 4400 },
+      { h: 'One last call compares the notes.', p: 'No more browsing: the answer comes from the three saved results.', d: 4400 },
+    ] },
+    { title: 'Integrations: Google', steps: [
+      { h: 'Connect Google from the dashboard.', p: 'Dashboard → Google Calendar → Sign in with Google.', d: 2800 },
+      { h: 'Sign in with your own Google account.', p: 'Two permissions: see when you are busy, and add events you approve.', d: 3400 },
+      { h: 'Then just ask.', p: 'No calendar page to open: the event goes through Google’s Calendar API.', d: 4200 },
+      { h: 'You confirm before anything is added.', p: 'The card shows exactly what will be created.', d: 3000 },
+      { h: 'It’s in your calendar.', p: 'And a link to the event appears in your chat.', d: 3600 },
+    ] },
   ];
 
   // "Under the hood" notes per scene and step (same indexes as SCENES); `backticks` = code.
@@ -1088,6 +1809,134 @@
         "Click → `PrivSightSavedLogin.fill()` → `CRED_GET` (top frame, exact origin)",
         "Typed into the page locally; the snapshot still sends `value: null`"
       ]
+    ],
+    "9": [
+      [
+        "`calendar_offered()` in `actor.py`: Google already connected, or the task mentions calendar, schedule, free, busy, slot, meeting…",
+        "Otherwise `check_calendar` / `add_calendar_event` are not offered to the LLM"
+      ],
+      [
+        "`background/google.js`: `chrome.identity.launchWebAuthFlow`, `response_type=token`, random `state` checked",
+        "Token in `chrome.storage.session` only; renewed silently (`prompt=none`) after ~1 h",
+        "Also connectable ahead of time: Dashboard → Google Calendar"
+      ],
+      [
+        "`check_calendar { from_date, to_date }` → `POST calendar/v3/freeBusy`",
+        "Only `busy[].start` / `end` are read; at most 31 days, in your time zone"
+      ],
+      [
+        "Sent back as `tool_result` on the next `step` message (≤ 1,800 chars)",
+        "Backend validates dates and refuses re-checking the same range",
+        "The token never leaves the service worker"
+      ],
+      [
+        "`add_calendar_event { title, start, end, location?, details? }`, ISO 8601 with offset",
+        "`[TYPE_N]` tokens filled in locally for the card and the event only",
+        "On Add: `POST calendars/primary/events`; at most 3 per task"
+      ]
+    ]
+    ,"10": [
+      [
+        "Dashboard → Tasks: `ISLAND_REVIEW_ARM` (next step) or `ISLAND_REVIEW_SITE` (`privsight-review-sites` in storage.local)",
+        "Also `Alt+R`; the agent can ask with `request_review`, you answer Yes / No",
+        "Off: every capture is fully redacted"
+      ],
+      [
+        "`REVIEW_START` → `content/review-mode.js`: rules (`DOMRedactor.findPII`), offscreen NER names, YuNet faces, jsQR codes",
+        "Masks in a closed shadow DOM; clicks never reach the page",
+        "The panel gets masked labels only (`r•••@e•••.com`), never values"
+      ],
+      [
+        "`REVIEW_OP toggle`: masked ↔ allowed",
+        "One decision covers every occurrence; for names, each word too"
+      ],
+      [
+        "`LOCKED_TYPES`: PASSWORD, CREDIT_CARD, CVV, AADHAAR, AADHAAR_VID, OTP",
+        "The redactor enforces passwords, cards and Aadhaar again at capture"
+      ],
+      [
+        "Select 2–200 characters → “Redact this” → a `CUSTOM` item",
+        "Masked as `[CUSTOM_1]` wherever it appears"
+      ],
+      [
+        "`REVIEW_COMMIT` freezes the choices for this URL (`allow`, `custom`, image boxes) and removes the masks",
+        "Send waits until the name check has finished"
+      ],
+      [
+        "`agent.js` runs the normal full redactor with your allow list: anything not reviewed stays redacted",
+        "Tokens like `[PHONE_1]`; the token → value map stays in the service worker",
+        "Faces / QR re-detected on the screenshot, blacked out unless allowed",
+        "One-off review: full redaction again next step (`REVIEW_FORGET`)"
+      ]
+    ]
+    ,"11": [
+      [
+        "No raw HTML: no markup, scripts, styles, hidden or off-screen text",
+        "Token figure for a big page is illustrative; it varies by site"
+      ],
+      [
+        "`compact_elements()` / `render_elements()` in `prompts.py`",
+        "≤ 80 labeled lines (`MAX_ELEMENTS`), labels ≤ 60 chars (`MAX_LABEL_CHARS`)",
+        "Unlabeled elements collapsed per tag: `div (no label): 9,10,11`"
+      ],
+      [
+        "`vision_gate()`: < 3 elements, > 40 % unlabeled, or stuck",
+        "≤ 6 per task (`MAX_SCREENSHOTS`), once per page, never checkpointed",
+        "DeepSeek is text-only: `LLM_VISION` defaults to off"
+      ],
+      [
+        "Static system prompt + tools first, per-turn data last → prompt caching",
+        "Reader gets ≤ 6,000 chars (`MAX_PAGE_TEXT_CHARS`); the actor only its notes",
+        "`todo_step`: tab switches and automatic reads with no LLM call"
+      ],
+      [
+        "Each call logged to `logs/usage.jsonl` (node, prompt, completion, cached, image)",
+        "$0.21 ÷ 721 = $0.00029 per query; 1,882,736 ÷ 721 ≈ 2,611 tokens"
+      ]
+    ]
+    ,"12": [
+      [
+        "Plan-first `start`: the planner runs before the first page capture",
+        "≤ 7 to-dos: `kind` (navigate, search, act, read, compare, user), `tab`, `url`, `depends_on`"
+      ],
+      [
+        "`todo_step` (no LLM): `new_tab { tab, url }`, later `switch_tab`",
+        "≤ 4 agent tabs (`MAX_TABS`); the extension maps label → tab id"
+      ],
+      [
+        "A `read` to-do emits `read_page` directly; the reader model writes a short result",
+        "Stored on the to-do: `result`, shown with ✓ in the plan"
+      ],
+      [
+        "Same loop per tab: capture → redact → step → action",
+        "Panel: “Step X of Y · status”; full checklist in Dashboard → Tasks"
+      ],
+      [
+        "`compare` node: one text-only call over the `depends_on` results",
+        "Its answer becomes the `task_complete` summary"
+      ]
+    ]
+    ,"13": [
+      [
+        "Dashboard → Google Calendar: `GOOGLE_CONNECT` (extension pages only)",
+        "The agent can also offer to connect when a task needs the calendar"
+      ],
+      [
+        "`chrome.identity.launchWebAuthFlow`: any Google account",
+        "Token in `chrome.storage.session` only; storage.local keeps `{ connected, at }`, no token"
+      ],
+      [
+        "“calendar” in the task offers `add_calendar_event` to the agent",
+        "`calendar_connected: true` is sent with the task"
+      ],
+      [
+        "`add_calendar_event { title, start, end }`, ISO 8601 with offset",
+        "Nothing is created until you click Add"
+      ],
+      [
+        "`POST calendar/v3/calendars/primary/events`; description ends “Added with PrivSight.”",
+        "The event link is shown in the chat only, never sent back to the AI"
+      ]
     ]
   };
   const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
@@ -1125,9 +1974,253 @@
     }
   }
 
+  /** Scene 10: one day of a calendar, 12:00–22:00. mode 'busy' shows times only. */
+  function calDay(id, head, sub, events) {
+    const H0 = 12, PX = 52, TOP = 86;
+    const y = (t) => TOP + (t - H0) * PX;
+    const hours = Array.from({ length: 10 }, (_, i) => `<div class="hr" style="top:${y(H0 + i)}px"><span>${H0 + i}:00</span></div>`).join('');
+    const hm = (t) => `${Math.floor(t)}:${t % 1 ? '30' : '00'}`;
+    const evs = events.map((e) => `<div class="ev ${e.c}" style="top:${y(e.a) + 2}px;height:${(e.b - e.a) * PX - 4}px">${e.t}<small>${hm(e.a)}–${hm(e.b)}</small></div>`).join('');
+    $(id).innerHTML = `<div class="gh"><b>${head}</b><small>${sub}</small></div>${hours}${evs}`;
+  }
+  const CAL_EVENTS = [
+    { a: 13, b: 14, t: 'Lunch with Priya', c: 'c1' },
+    { a: 16, b: 17, t: 'Dentist, Dr. Mehta', c: 'c2' },
+    { a: 18, b: 19.5, t: 'Team call', c: 'c3' },
+  ];
+  calDay('gdA', 'Google Calendar', 'Sat 5 Dec · what Google holds', CAL_EVENTS);
+  calDay('gdB', 'What PrivSight reads', 'Sat 5 Dec · busy times only', CAL_EVENTS.map((e) => ({ ...e, t: 'busy', c: 'busy' })));
+  calDay('gdC', 'Google Calendar', 'Sat 5 Dec', [...CAL_EVENTS, { a: 20, b: 21.5, t: 'Dinner at Olive', c: 'new' }]);
+
+
+  /** Scene 11: the review walkthrough (cursor, clicks, counts). Deterministic per step. */
+  const rq = (sel) => document.querySelectorAll(`.L11 ${sel}`);
+  function rMark(key, cls, on) {
+    rq(`[data-r="${key}"]`).forEach((el) => {
+      el.classList.toggle(cls, on);
+      const st = el.tagName === 'LI' && cls === 'allow' ? el.querySelector('.st') : null;
+      if (st) st.textContent = on ? 'visible' : 'masked';
+    });
+  }
+  function rCounts(m, a) { $('rcm').textContent = `${m} masked`; $('rca').textContent = `${a} allowed`; }
+  function rCenter(el) {
+    let x = 0, y = 0, e = el;
+    while (e && e !== stage) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; }
+    return { x: x + el.offsetWidth / 2, y: y + el.offsetHeight / 2 };
+  }
+  /** Moves the cursor through targets [[element, timeMs], ...]; clicks with click(atMs). */
+  function rMove(path) {
+    const cur = $('rcur');
+    const pts = path.map(([el, t]) => { const c = el.x != null ? el : rCenter(el); return { x: c.x - 6, y: c.y - 4, t }; });
+    const total = pts[pts.length - 1].t || 1;
+    cur.animate(pts.map((pt) => ({ transform: `translate(${pt.x}px, ${pt.y}px)`, offset: pt.t / total })),
+      { duration: total, easing: 'cubic-bezier(.45,0,.25,1)', fill: 'forwards' });
+  }
+  function rClick(at) { later(() => { $('rcur').classList.add('click'); later(() => $('rcur').classList.remove('click'), 160); }, at); }
+  function rPlace(el) { const c = rCenter(el); $('rcur').getAnimations().forEach((a) => a.cancel()); $('rcur').style.transform = `translate(${c.x - 6}px, ${c.y - 4}px)`; }
+
+  function reviewState(s, k, animate) {
+    const on = s === 10;
+    const run = on && animate && !reduced();
+    const mk = (key) => document.querySelector(`.L11 .mk[data-r="${key}"]`);
+    // State at the start of step k (= the end of step k-1)
+    const allowed = on && k >= 3;
+    rMark('name', 'allow', allowed); rMark('email', 'allow', allowed);
+    rMark('custom', 'on', on && k >= 5);
+    $('rsel').classList.remove('on'); $('rredact').classList.remove('on'); $('rtip').classList.remove('on'); mk('aadhaar').classList.remove('shake');
+    $('rpage').classList.remove('sent'); $('rpanel').classList.remove('sent'); $('rsend').classList.remove('press');
+    rCounts(k >= 5 ? 4 : k >= 3 ? 3 : 5, k >= 3 ? 2 : 0);
+    $('rcur').getAnimations().forEach((a) => a.cancel());
+    if (!on) return;
+    const start = { x: 760, y: 700 };
+
+    if (k === 2) {
+      if (!run) { rMark('name', 'allow', true); rMark('email', 'allow', true); rCounts(3, 2); rPlace(mk('email')); return; }
+      rMove([[start, 0], [mk('name'), 900], [mk('name'), 1100], [mk('email'), 2000]]);
+      rClick(950); later(() => { rMark('name', 'allow', true); rCounts(4, 1); }, 1000);
+      rClick(2050); later(() => { rMark('email', 'allow', true); rCounts(3, 2); }, 2100);
+    } else if (k === 3) {
+      if (!run) { rPlace(mk('aadhaar')); $('rtip').classList.add('on'); return; }
+      rMove([[mk('email'), 0], [mk('aadhaar'), 900]]);
+      rClick(950); later(() => { mk('aadhaar').classList.add('shake'); $('rtip').classList.add('on'); }, 1000);
+    } else if (k === 4) {
+      if (!run) { rMark('custom', 'on', true); rCounts(4, 2); rPlace($('rredact')); return; }
+      later(() => $('rsel').classList.add('on'), 300);
+      later(() => $('rredact').classList.add('on'), 1200);
+      rMove([[mk('aadhaar'), 0], [mk('custom'), 900], [$('rredact'), 1800]]);
+      rClick(1900); later(() => { $('rsel').classList.remove('on'); $('rredact').classList.remove('on'); rMark('custom', 'on', true); rCounts(4, 2); }, 2000);
+    } else if (k === 5) {
+      const send = () => { $('rsend').classList.add('press'); $('rpage').classList.add('sent'); $('rpanel').classList.add('sent'); };
+      if (!run) { rPlace($('rsend')); send(); return; }
+      rMove([[$('rredact'), 0], [$('rsend'), 1000]]);
+      rClick(1050); later(send, 1100);
+    }
+  }
+
+
+  // ── Shared helpers for the scenes below ──
+  function curGo(cur, path) {
+    const pts = path.map(([el, t]) => { const c = el.x != null ? el : rCenter(el); return { x: c.x - 6, y: c.y - 4, t }; });
+    const total = pts[pts.length - 1].t || 1;
+    cur.animate(pts.map((pt) => ({ transform: `translate(${pt.x}px, ${pt.y}px)`, offset: pt.t / total })),
+      { duration: total, easing: 'cubic-bezier(.45,0,.25,1)', fill: 'forwards' });
+  }
+  function curClick(cur, at) { later(() => { cur.classList.add('click'); later(() => cur.classList.remove('click'), 160); }, at); }
+  function curAt(cur, el) { cur.getAnimations().forEach((a) => a.cancel()); const c = rCenter(el); cur.style.transform = `translate(${c.x - 6}px, ${c.y - 4}px)`; }
+  function curReset(cur, show) { cur.getAnimations().forEach((a) => a.cancel()); cur.classList.toggle('vis', show); }
+  function typeIn(el, text, t0, ms) { el.textContent = ''; [...text].forEach((ch, i) => later(() => { el.textContent += ch; }, t0 + i * ms)); }
+  function setCount(el, n, anim, ms) {
+    if (anim) { countTo(el, n, ms); return; }
+    el.dataset.run = '0'; el.textContent = n.toLocaleString('en-US');
+  }
+
+  // ── Scene 12: cost ──
+  (function fillRaw() {
+    const cards = ['IP16-128-BLK', 'IP16-256-TEA', 'IP16P-128-PNK', 'IP16-512-WHT', 'IP15-128-BLU', 'CASE-IP16-MAG'];
+    const lines = ['<!doctype html><html lang="en-IN" class="js no-touch webp" data-theme="light">',
+      '<head><meta charset="utf-8"><script>window.__STATE__={"session":"k3J9xQ…","exp":{"srp_v2":"T1","ads":"C"},',
+      '"cart":{"items":0},"geo":{"pin":"560001"},"flags":["lazyImg","recoV3","priceDrop"]};<\/script>',
+      '<link rel="preload" as="font" href="/static/fonts/sans-600.woff2" crossorigin><link rel="stylesheet" href="/static/css/main.8f2c1a.css">',
+      '<style>.btn-primary{background:#ffd814;border-radius:8px}.grid-col-4{flex:0 0 33.3%}.tile{box-shadow:0 2px 5px rgba(15,17,17,.15)}…</style>',
+      '</head><body><div id="root" data-reactroot=""><header class="nav sticky top-0 z-50"><a class="logo" href="/">',
+      '<svg viewBox="0 0 120 32" aria-hidden="true"><path d="M12.4 2.1c-5.3 0-9.6 4.3-9.6 9.6s4.3 9.6 9.6 9.6…"/></svg></a>',
+      '<form class="search" action="/s" method="get"><input type="text" name="q" value="iphone 16" autocomplete="off"',
+      '  data-track=\'{"evt":"search_focus","pos":"header","ab":"T1"}\' class="search-input w-full rounded-l-md"></form>'];
+    cards.forEach((sku, i) => lines.push(
+      `<div class="product-card grid-col-4 md:grid-col-6 tile" data-sku="${sku}" data-index="${i + 3}" data-ad="${i % 2 ? 'false' : 'true'}">`,
+      `  <img src="https://cdn.store.example/img/${sku}._SX300_QL70_.jpg" srcset="…1x, …2x, …3x" loading="lazy" alt="" width="300">`,
+      `  <span class="price-whole">${(69900 + i * 4000).toLocaleString('en-IN')}</span><span class="sr-only">M.R.P. ₹79,900 (${10 + i}% off)</span>`,
+      '  <div class="rating" aria-label="4.5 out of 5"><i class="star star-4-5"></i><span>(2,341)</span></div>',
+      `  <script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","sku":"${sku}","offers":{…}}<\/script>`,
+      '  <div class="ad-slot" data-unit="/1234/srp_mid" style="min-height:250px" hidden></div></div>'));
+    lines.push('<script src="/static/js/vendor.3e91b0.js" defer><\/script><script src="/static/js/srp.c71aa2.js" defer><\/script>');
+    $('coRaw').textContent = `${lines.join('\n')}\n`.repeat(2);
+  })();
+  function countUSD(el, to, ms, anim) {
+    if (!anim) { el.dataset.run = '0'; el.textContent = `$${to.toFixed(2)}`; return; }
+    const t0 = performance.now(); el.dataset.run = '1';
+    const tick = (t) => { const f = Math.min(1, (t - t0) / ms); el.textContent = `$${(to * (1 - Math.pow(1 - f, 3))).toFixed(2)}`; if (f < 1 && el.dataset.run === '1') requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  function costState(s, k, animate) {
+    const on = s === 11, run = on && animate && !reduced();
+    setCount($('coRawN'), on ? 100000 : 0, run && k === 0, 2400);
+    setCount($('coListN'), on && k >= 1 ? 2611 : 0, run && k === 1, 1800);
+    setCount($('coQ'), on && k >= 4 ? 721 : 0, run && k === 4, 1400);
+    setCount($('coT'), on && k >= 4 ? 1882736 : 0, run && k === 4, 1600);
+    countUSD($('coUSD'), on && k >= 4 ? 0.21 : 0, 1800, run && k === 4);
+  }
+
+  // ── Scene 13: multi-tab ──
+  const MT_STORES = {
+    amazon: { name: 'Amazon', host: 'amazon.in/s?k=iphone+16', c: '#e47911', items: [['Apple iPhone 16 (128 GB) - Black', '₹69,900'], ['Apple iPhone 16 (256 GB) - Teal', '₹79,900']] },
+    flipkart: { name: 'Flipkart', host: 'flipkart.com/search?q=iphone+16', c: '#2874f0', items: [['Apple iPhone 16 (Black, 128 GB)', '₹65,999'], ['Apple iPhone 16 (White, 256 GB)', '₹75,999']] },
+    croma: { name: 'Croma', host: 'croma.com/search?q=iphone+16', c: '#12a89d', items: [['Apple iPhone 16 128GB Black', '₹67,490'], ['Apple iPhone 16 256GB Ultramarine', '₹77,490']] },
+  };
+  const MT_PLAN = [['Search Amazon for iPhone 16', 'amazon'], ['Read the lowest iPhone 16 price', 'amazon'], ['Search Flipkart for iPhone 16', 'flipkart'],
+    ['Read the lowest iPhone 16 price', 'flipkart'], ['Search Croma for iPhone 16', 'croma'], ['Read the lowest iPhone 16 price', 'croma'], ['Compare the three prices', null]];
+  $('mtPlan').innerHTML = MT_PLAN.map(([g, t], i) => `<li style="--i:${i}"><span class="ck"></span><span>${g}</span>${t ? `<span class="tb">${t}</span>` : '<span></span>'}<span class="rs"></span></li>`).join('');
+  const MT_TASK = 'Which site has the iPhone 16 at the lowest price: Amazon, Flipkart or Croma?';
+  const R2 = { 2: '₹69,900' }, R4 = { ...R2, 4: '₹65,999' }, R6 = { ...R4, 6: '₹67,490' };
+  const MT = {
+    s0: { tabs: [], active: null, hl: false, done: 0, act: 1, res: {}, strip: 'Step 1 of 7 · Opening Amazon' },
+    s1: { tabs: ['amazon'], active: 'amazon', hl: false, done: 1, act: 2, res: {}, strip: 'Step 2 of 7 · Reading the price' },
+    s2: { tabs: ['amazon'], active: 'amazon', hl: true, done: 2, act: 3, res: R2, strip: 'Step 3 of 7 · Opening Flipkart' },
+    s3a: { tabs: ['amazon', 'flipkart'], active: 'flipkart', hl: false, done: 3, act: 4, res: R2, strip: 'Step 4 of 7 · Reading the price' },
+    s3b: { tabs: ['amazon', 'flipkart'], active: 'flipkart', hl: true, done: 4, act: 5, res: R4, strip: 'Step 5 of 7 · Opening Croma' },
+    s3c: { tabs: ['amazon', 'flipkart', 'croma'], active: 'croma', hl: false, done: 5, act: 6, res: R4, strip: 'Step 6 of 7 · Reading the price' },
+    s3d: { tabs: ['amazon', 'flipkart', 'croma'], active: 'croma', hl: true, done: 6, act: 7, res: R6, strip: 'Step 7 of 7 · Comparing prices' },
+    s4: { tabs: ['amazon', 'flipkart', 'croma'], active: 'croma', hl: true, done: 7, act: 0, res: { ...R6, 7: 'Flipkart is lowest' }, strip: 'Done · answer ready' },
+  };
+  let mtTabsKey = '';
+  function mtRender(st) {
+    const key = `${st.tabs.join(',')}|${st.active}`;
+    if (key !== mtTabsKey) {
+      mtTabsKey = key;
+      $('mtTabs').innerHTML = `<span class="mt-t${st.active ? '' : ' on'}"><i></i>New tab</span>`
+        + st.tabs.map((t) => `<span class="mt-t${t === st.active ? ' on' : ''}" style="--c:${MT_STORES[t].c}"><i></i>${MT_STORES[t].name}: iphone 16<em>${t}</em></span>`).join('');
+      const store = st.active && MT_STORES[st.active];
+      $('mtUrl').textContent = store ? store.host : 'Search or type a URL';
+      $('mtPage').innerHTML = store
+        ? `<div class="mt-sh" style="--c:${store.c}"><b>${store.name}</b><span class="q">iphone 16</span><span class="mt-demo">demo prices</span></div>`
+          + store.items.map(([n, pr], i) => `<div class="mt-pr"><span class="mt-img"></span><div class="mt-pn">${n}<small>${i ? 'Free delivery' : 'Free delivery · In stock'}</small></div><span class="mt-pp${i ? '' : ' first'}">${pr}</span></div>`).join('')
+        : '<div class="mt-blank">New tab</div>';
+    }
+    const first = $('mtPage').querySelector('.mt-pp.first');
+    if (first) first.classList.toggle('hl', st.hl);
+    [...$('mtPlan').children].forEach((li, i) => {
+      const n = i + 1;
+      li.classList.toggle('done', n <= st.done);
+      li.classList.toggle('act', n === st.act);
+      li.querySelector('.rs').textContent = st.res[n] || '';
+    });
+    $('mtStrip').textContent = st.strip;
+    $('mtStripBox').classList.toggle('done', st.act === 0);
+  }
+  function tabsState(s, k, animate) {
+    const on = s === 12, run = on && animate && !reduced();
+    if (!on) { mtTabsKey = ''; return; }
+    const chat = $('mtChat');
+    if (k === 0) {
+      mtRender(MT.s0);
+      if (run) { chat.classList.remove('planned'); typeIn($('mtTyped'), MT_TASK, 200, 28); later(() => chat.classList.add('planned'), 200 + MT_TASK.length * 28 + 400); }
+      else { $('mtTyped').textContent = MT_TASK; chat.classList.add('planned'); }
+      return;
+    }
+    $('mtTyped').textContent = MT_TASK; chat.classList.add('planned');
+    const seq = { 1: [['s0', 0], ['s1', 600]], 2: [['s1', 0], ['s2', 900]], 3: [['s2', 0], ['s3a', 400], ['s3b', 1300], ['s3c', 2300], ['s3d', 3200]], 4: [['s3d', 0], ['s4', 300]] }[k];
+    if (!run) { mtRender(MT[seq[seq.length - 1][0]]); return; }
+    seq.forEach(([name, t]) => (t ? later(() => mtRender(MT[name]), t) : mtRender(MT[name])));
+  }
+
+  // ── Scene 14: Google ──
+  calDay('gdD', 'Google Calendar', 'Fri 4 Dec', [
+    { a: 13, b: 14, t: 'Lunch', c: 'c1' }, { a: 15, b: 16, t: 'Design review', c: 'c3' }, { a: 17, b: 18, t: 'Dentist appointment', c: 'new' }]);
+  const GI_TASK = 'Add a dentist appointment on Friday at 5 pm to my Google Calendar';
+  function giConnected(on) {
+    $('giPill').classList.toggle('on', on); $('giPill').textContent = on ? 'Connected' : 'Not connected';
+    $('giText').textContent = on ? 'Connected. The agent can use your calendar when a task needs it.' : 'Sign in to let the agent check when you’re free and add events you approve.';
+    $('giBtn').classList.toggle('gone', on); $('giOff').classList.toggle('on', on);
+  }
+  function googleState(s, k, animate) {
+    const on = s === 13, run = on && animate && !reduced();
+    const cur = $('giCur'), cur2 = $('giCur2');
+    curReset(cur, on && k <= 1); curReset(cur2, on && k === 3);
+    $('giBtn').classList.remove('press'); $('giAllow').classList.remove('press'); $('giAdd').classList.remove('press');
+    $('giPop').classList.remove('closed');
+    giConnected(on && k >= 2);
+    $('giTyped').textContent = on && k >= 3 ? GI_TASK : '';
+    $('giStrip').classList.toggle('on', on && k >= 3);
+    $('giStrip').classList.toggle('done', on && k >= 4);
+    $('giStripT').textContent = k >= 4 ? 'Done' : k === 3 ? 'Waiting for your OK' : 'Adding it to your Google Calendar';
+    if (!on) return;
+    if (k === 0) {
+      if (!run) { curAt(cur, $('giBtn')); return; }
+      curGo(cur, [[{ x: 900, y: 690 }, 0], [$('giBtn'), 1000]]);
+      curClick(cur, 1050); later(() => $('giBtn').classList.add('press'), 1100);
+    } else if (k === 1) {
+      const done = () => { $('giPop').classList.add('closed'); giConnected(true); cur.classList.remove('vis'); };
+      if (!run) { done(); return; }
+      curGo(cur, [[$('giBtn'), 0], [$('giAllow'), 1300]]);
+      curClick(cur, 1350); later(() => $('giAllow').classList.add('press'), 1400); later(done, 2100);
+    } else if (k === 2) {
+      if (!run) { $('giTyped').textContent = GI_TASK; $('giStrip').classList.add('on'); return; }
+      typeIn($('giTyped'), GI_TASK, 300, 30);
+      later(() => $('giStrip').classList.add('on'), 300 + GI_TASK.length * 30 + 400);
+    } else if (k === 3) {
+      if (!run) { curAt(cur2, $('giAdd')); $('giAdd').classList.add('press'); return; }
+      curGo(cur2, [[{ x: 900, y: 700 }, 0], [$('giAdd'), 1300]]);
+      curClick(cur2, 1350); later(() => $('giAdd').classList.add('press'), 1400);
+    }
+  }
+
   function applyState(s, k, animate) {
     clearTimers();
     vaultState(s, k, animate);
+    reviewState(s, k, animate);
+    costState(s, k, animate);
+    tabsState(s, k, animate);
+    googleState(s, k, animate);
     // Typed task: visible from scene 1 step 2 onward
     if (s === 0 && k >= 2) typeTask(animate && k === 2); else resetTyping();
     // Live page redacted: scene 4 from step 1, and scene 5 until the page is restored (step 2)
@@ -1147,10 +2240,15 @@
 
   // ── Player ──
   // Two presentations share the scenes above. Scene indexes into SCENES:
-  // 0–6 capture and redaction, 7 saved logins, 8 closing.
+  // 0–6 capture and redaction, 7 saved logins, 8 closing, 9 Google Calendar privacy, 10 selective redaction,
+  // 11 cost, 12 multi-tab, 13 Google integration demo.
   const DECKS = [
     { id: 'redaction', title: 'Private browsing agent', sub: 'Inspection, on-device detection, redaction, safe screenshots, the privacy boundary and the agent loop', scenes: [0, 1, 2, 3, 4, 5, 6, 8] },
     { id: 'passwords', title: 'Password filling', sub: 'Encrypted vault, hashed passphrase, and click-to-fill when the agent needs your login', scenes: [7, 8] },
+    { id: 'google', alias: ['calendar'], title: 'Integrations: Google', sub: 'Sign in once from the dashboard, then just ask: events are added after you confirm, with busy-times-only access', scenes: [13, 9, 8] },
+    { id: 'review', title: 'Selective redaction', sub: 'Review mode: you click what the AI may see; locked items and anything unreviewed stay hidden', scenes: [10, 8] },
+    { id: 'cost', title: 'Cost efficiency', sub: 'Compact element lists instead of the DOM, pictures only on request, right-sized calls: 721 queries for $0.21', scenes: [11, 8] },
+    { id: 'tabs', title: 'Multi-tab comparison', sub: 'Plan first, one tab per store, step-by-step progress, one compare at the end', scenes: [12, 8] },
   ];
   let deck = 0, pos = 0, scene = 0, step = 0, playing = false, playTimer = 0;
   const order = () => DECKS[deck].scenes;
@@ -1281,10 +2379,10 @@
 
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) toggleMotion();
   const q = new URLSearchParams(location.search);
-  // ?deck=passwords (or redaction) opens that presentation; ?scene=N&step=K jumps inside it
-  deck = Math.max(0, DECKS.findIndex((d) => d.id === q.get('deck')));
+  // ?deck=passwords (or redaction, calendar, review) opens that presentation; ?scene=N&step=K jumps inside it
+  deck = Math.max(0, DECKS.findIndex((d) => d.id === q.get('deck') || (d.alias || []).includes(q.get('deck'))));
   renderMenu(); renderProg();
-  // Sidebar starts open so the two presentations are visible; ?menu=0 starts with it closed
+  // Sidebar starts open so the presentations are visible; ?menu=0 starts with it closed
   if (q.get('menu') !== '0') { document.body.classList.add('menu'); fit(); }
   if (q.has('scene')) goPos(+q.get('scene') - 1, +(q.get('step') || 0), false);
   else goPos(0, 0, false);
