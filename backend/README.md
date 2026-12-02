@@ -22,6 +22,43 @@ an in-memory checkpointer. `GET /health` shows which one is active.
 
 Tests (fake LLM, no network): `pip install pytest && python -m pytest tests -q`
 
+## Monitoring (Prometheus + Grafana)
+
+One command starts Redis, Prometheus and Grafana (needs Docker Desktop):
+
+```bash
+docker compose up -d
+```
+
+Then run the backend with metrics on (same app, same port, plus `GET /metrics`):
+
+```bash
+uvicorn app.serve:app --host 0.0.0.0 --port 8000
+```
+
+| What | Where |
+|---|---|
+| Live dashboard (no login, read-only) | http://localhost:3000 opens "PrivSight — Live Monitoring" |
+| Grafana admin | `admin` / `admin` (or set `GRAFANA_ADMIN_PASSWORD` before `up`) |
+| Prometheus (check target is **UP**) | http://localhost:9090/targets |
+| Raw metrics | http://localhost:8000/metrics |
+
+Dashboard panels: requests/min (by message type), failed requests and error
+rate, average / P95 / P99 latency (by type, and LLM share), active devices and
+tasks (last 5 min), open connections, agent actions and task outcomes. Prometheus
+scrapes every 5 s and the dashboard refreshes every 5 s.
+
+All values come from real traffic. [app/observability.py](app/observability.py)
+wraps the app and counts every message on `/ws/task` and every HTTP request, and
+times each one until its reply. `main.py` and the graph are unchanged. Only
+message types, results and timings are recorded: no task text, URLs or page
+content, and session ids / addresses are never labels.
+
+- Backend on another machine: put its address (e.g. `172.1.58.61:8000`) in
+  [monitoring/prometheus.yml](monitoring/prometheus.yml) and run `docker compose restart prometheus`.
+- Judges on other machines: open `http://<this machine's IP>:3000` (allow port 3000 in the firewall).
+- Stop everything: `docker compose down` (add `-v` to also delete stored metrics).
+
 ### Troubleshooting
 
 - **`No supported WebSocket library detected` / `GET /ws/task 404`**: uvicorn is

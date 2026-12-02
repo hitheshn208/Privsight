@@ -47,7 +47,7 @@ nfcnoabcibhilppheblgpbjepecfbboa
 
 ## 3. Connect
 
-- **Settings page** (PrivSight's options, "Saved logins"): **Google Calendar → Connect**.
+- **Dashboard** (the ⊞ button in the PrivSight panel): **Google Calendar → Sign in with Google**. The same section shows whether you're connected and has **Disconnect**.
 - **Or during a task**: when the agent needs the calendar, the island asks **Connect Google Calendar?**
 
 ## Things to know (Testing mode)
@@ -56,7 +56,7 @@ nfcnoabcibhilppheblgpbjepecfbboa
 - **An "unverified app" warning is expected.** Click **Continue**.
 - **Consent lapses after 7 days.** Connect again the day before a demo.
 - **Any test-user Google account works**; it doesn't have to be the one signed into Chrome. The sign-in lasts about an hour and is renewed silently while you stay signed in to Google.
-- **Disconnect** on the settings page revokes PrivSight's access.
+- **Disconnect** in the dashboard's Google Calendar section revokes PrivSight's access.
 
 ## Try it
 

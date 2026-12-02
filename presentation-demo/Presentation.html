@@ -11,6 +11,7 @@
   Keys:  → / Space  next step      ←  previous step
          P  play / pause            R  restart scene      Shift+R  restart all
          F  fullscreen              M  reduced motion     1–9  jump to scene
+         T  show / hide the "Under the hood" technical notes (TECH in the script)
          S  sidebar: pick a presentation (Private browsing agent / Password filling)
          URL: ?deck=redaction or ?deck=passwords, optional &scene=N&step=K
 
@@ -80,8 +81,21 @@
 
   /* caption */
   .caption { position: absolute; left: 96px; right: 96px; bottom: 64px; z-index: 30; pointer-events: none; }
-  .caption h2 { margin: 0; font-size: 46px; line-height: 1.12; font-weight: 650; letter-spacing: -.02em; max-width: 1500px; }
-  .caption p { margin: 12px 0 0; font-size: 23px; line-height: 1.4; color: var(--ink-2); max-width: 1300px; }
+  .caption h2 { margin: 0; font-size: 42px; line-height: 1.12; font-weight: 650; letter-spacing: -.02em; max-width: 1160px; }
+  .caption p { margin: 12px 0 0; font-size: 22px; line-height: 1.4; color: var(--ink-2); max-width: 1160px; }
+
+  /* "Under the hood": technical notes for the current step (T toggles) */
+  .tech { position: absolute; right: 96px; bottom: 64px; width: 480px; z-index: 31; padding: 16px 18px 14px; border-radius: 14px;
+    background: rgba(255,255,255,.92); border: 1px solid var(--line); box-shadow: 0 20px 40px -28px rgba(15,18,30,.45);
+    transition: opacity .35s, transform .5s var(--ease); }
+  .tech.out, .no-tech .tech { opacity: 0; transform: translateY(8px); pointer-events: none; }
+  .tech:empty { display: none; }
+  .tech b { display: flex; align-items: center; gap: 8px; font: 700 11.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--blue); margin-bottom: 8px; }
+  .tech b::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--blue); }
+  .tech ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+  .tech li { font: 13.5px/1.45 var(--mono); color: var(--ink-2); padding-left: 14px; position: relative; }
+  .tech li::before { content: "›"; position: absolute; left: 0; color: var(--muted); }
+  .tech code { font: inherit; color: var(--ink); background: #f1f3f8; border-radius: 4px; padding: 0 4px; }
   .caption .swap { transition: opacity .35s, transform .5s var(--ease); }
   .caption.out .swap { opacity: 0; transform: translateY(8px); }
 
@@ -654,6 +668,7 @@
     <div class="domhead">sanitized_dom · what the agent receives</div>
     <div class="domlist" id="domlist"></div>
 
+    <div class="tech" id="tech"></div>
     <div class="caption" id="caption"><div class="swap"><h2 id="capH"></h2><p id="capP"></p></div></div>
   </div>
 </div>
@@ -663,7 +678,7 @@
 <aside class="side-menu" id="sideMenu" aria-label="Presentations">
   <header><b>Presentations</b><button id="menuClose" title="Close (S)" aria-label="Close">&#x2715;</button></header>
   <ul class="feat" id="featList"></ul>
-  <footer>Each feature is its own presentation with its own scenes. ← → step through it; it stops at its end. Press S to show or hide this list.</footer>
+  <footer>Each feature is its own presentation with its own scenes. ← → step through it; it stops at its end. Press S to show or hide this list, T to show or hide the technical notes.</footer>
 </aside>
 
 <div class="ctrl" id="ctrl">
@@ -910,6 +925,184 @@
     { title: '', steps: [{ h: '', p: '', d: 5000 }] },
   ];
 
+  // "Under the hood" notes per scene and step (same indexes as SCENES); `backticks` = code.
+  // Update these when a step of the real pipeline changes.
+  const TECH = {
+    "0": [
+      [
+        "Content scripts on every http(s) page: `island.js`, `agent.js`, `redactor.js`, `pii-guard.js`, `credential-autofill.js`",
+        "Nothing is captured until a task starts"
+      ],
+      [
+        "`content/island.js`: closed shadow DOM (`#privsight-island`)",
+        "One panel state per Chrome window, kept in `background/agent-runner.js`"
+      ],
+      [
+        "`ISLAND_SUBMIT` → service worker → `startAgent()`",
+        "Follow-ups carry the last chat turns as context"
+      ],
+      [
+        "WebSocket `/ws/task`, first message `type: \"start\"`",
+        "Page locked behind the blue outline overlay while the agent works",
+        "Loop: capture → step → action, at most 30 steps (`MAX_TOTAL_STEPS`)"
+      ]
+    ],
+    "1": [
+      [
+        "`capturePage()` waits for the page to settle (200 ms quiet, 1 s max)",
+        "Viewport only: off-screen elements are skipped"
+      ],
+      [
+        "Selector: `a, button, input, textarea, select, [role=button|link|checkbox], [tabindex]`",
+        "Visible only (size > 0, not hidden); PrivSight's own UI excluded",
+        "Each gets `data-hint=\"N\"` and a numbered badge"
+      ],
+      [
+        "`ElementSnapshot`: mark_id, tag, role, input_type, text, name, placeholder, aria_label, disabled, redacted, redaction_reason",
+        "`value` is always null: typed values never leave",
+        "Element signature kept to detect changes before acting"
+      ]
+    ],
+    "2": [
+      [
+        "`offscreen/ner.js`: `PII_ANALYZE { texts }` → `[{ text, type, score }]`",
+        "One engine per browser session, shared by every tab",
+        "`PIIRedactor({ sensitivity: 'balanced' })`"
+      ],
+      [
+        "`lib/pii/js/redactor/patterns.js`",
+        "Phones, emails, Aadhaar, PAN, IFSC, cards, passports, vehicle numbers, JWTs, API keys"
+      ],
+      [
+        "`validators.js`: Verhoeff (Aadhaar), Luhn (cards)",
+        "`fields.js`: nearby labels, name / id, autocomplete hints"
+      ],
+      [
+        "DistilBERT-NER on ONNX Runtime Web (WASM), in the offscreen document",
+        "Loaded once at startup; rules keep working if it fails"
+      ],
+      [
+        "`CRED_MASK_VALUES`: usernames always, passwords only while the vault is unlocked",
+        "Matched values are masked like any other finding"
+      ]
+    ],
+    "3": [
+      [
+        "PII engine findings + `redactor.js` patterns, applied in one pass",
+        "Text nodes, input values, placeholder, aria-label, title, alt, href"
+      ],
+      [
+        "Live DOM values replaced with `[REDACTED]`",
+        "Review mode: stable tokens like `[EMAIL_1]`; token → value map in memory only (`shared/placeholders.js`)",
+        "Counters use one-way fingerprints, never values"
+      ],
+      [
+        "Every change goes into an undo list",
+        "Elements report `redacted: true`, `redaction_reason: pii | password | contains_face`"
+      ]
+    ],
+    "4": [
+      [
+        "`maskFormValuesForScreenshot()`: blanks inputs, unticks boxes, hides file names",
+        "Overlay hidden ≤ ~55 ms, two-frame flush before the capture"
+      ],
+      [
+        "`CAPTURE_VISIBLE_TAB` → `chrome.tabs.captureVisibleTab` (PNG)",
+        "Fallback: html2canvas, skipping PrivSight's elements",
+        "Badges stay in: the model refers to elements by number"
+      ],
+      [
+        "Badges removed, form values back, undo list replayed",
+        "The live page is restored before image processing starts"
+      ],
+      [
+        "`content/faceRedaction.js`: YuNet ONNX (`face_detection_yunet_2023mar.onnx`)",
+        "640 × 640 input, score ≥ 0.6, NMS 0.3; boxes filled black"
+      ],
+      [
+        "`content/qrMask.js`: jsQR finds codes, boxes filled black",
+        "Stored locally as JPEG, longest side 768 px, quality 0.6"
+      ]
+    ],
+    "5": [
+      [
+        "On the device: page, PII engine, vault, screenshots, placeholder map",
+        "Backend: FastAPI + LangGraph, state checkpointed per session (Redis or in memory)"
+      ],
+      [
+        "`{ type: 'step', session_id, seq, snapshot: { url, title, elements[], screenshot_available } }`",
+        "`seq` lets the extension drop late replies"
+      ],
+      [
+        "`vision_gate()`: < 3 elements, > 40 % unlabeled, or stuck",
+        "And: vision enabled, < 6 screenshots this task, not sent for this page yet"
+      ],
+      [
+        "`{ type: 'screenshot', screenshot_b64 }`: the stored, compressed JPEG",
+        "Passed to the graph via config, never written to the checkpoint"
+      ]
+    ],
+    "6": [
+      [
+        "One graph run per message (`thread_id = session_id`)",
+        "Nodes: observe, planner, replanner, reader, actor, request_vision, todo_step, compare, emit, finish"
+      ],
+      [
+        "planner: up to 7 to-dos (navigate, search, act, read, compare, user)",
+        "replanner on a goal change or when stuck"
+      ],
+      [
+        "`AgentResponse { status, action, plan, seq }`",
+        "click · type_text · scroll · open_url · new_tab · switch_tab · go_back · read_page · request_screenshot · request_user_input · request_review · task_complete"
+      ],
+      [
+        "`executeAction()` finds `data-hint=\"7\"`",
+        "Not run, and reported as `discarded`, if the page reloaded, the URL changed or element 7 changed"
+      ],
+      [
+        "The next capture starts → next `step` message",
+        "Ends on task_complete, failure, Stop, or 30 steps"
+      ]
+    ],
+    "7": [
+      [
+        "`chrome.storage.local`: `privsightVault` (kdf, salt, check) + `privsightCredentials` (`{ iv, data }` per login)"
+      ],
+      [
+        "`shared/vault-crypto.js`: PBKDF2-SHA256, 600,000 iterations, 16-byte random salt",
+        "A wrong passphrase fails the AES-GCM check value"
+      ],
+      [
+        "AES-GCM-256, fresh 12-byte IV for every encryption",
+        "Additional data: `privsight:login:<id>:<origin>`"
+      ],
+      [
+        "Key in `chrome.storage.session` (trusted contexts only)",
+        "Auto-lock after 15 idle minutes; wrong passphrases are throttled"
+      ],
+      [
+        "The agent pauses with `request_user_input` on sign-in pages",
+        "No autofill and no auto-submit in the extension"
+      ],
+      [
+        "Click → `PrivSightSavedLogin.fill()` → `CRED_GET` (top frame, exact origin)",
+        "Typed into the page locally; the snapshot still sends `value: null`"
+      ]
+    ]
+  };
+  const esc = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  function renderTech(s, k) {
+    const lines = (TECH[s] || [])[k];
+    const box = $('tech');
+    box.classList.add('out');
+    setTimeout(() => {
+      box.innerHTML = lines && lines.length
+        ? `<b>Under the hood</b><ul>${lines.map((l) => `<li>${esc(l).replace(/`([^`]+)`/g, '<code>$1</code>')}</li>`).join('')}</ul>`
+        : '';
+      box.classList.remove('out');
+    }, reduced() ? 0 : 180);
+  }
+
   /** Per-step state that CSS alone can't draw (text changes). Runs for the step being shown. */
   function countTo(el, to, ms) {
     if (reduced()) { el.textContent = to.toLocaleString('en-US'); return; }
@@ -1000,6 +1193,7 @@
     cap.classList.add('out');
     setTimeout(() => { $('capH').textContent = st.h; $('capP').textContent = st.p; cap.classList.remove('out'); }, reduced() ? 0 : 180);
     applyState(scene, step, animate);
+    renderTech(scene, step);
     [...prog.children].forEach((b, n) => {
       const f = n < pos ? 1 : n > pos ? 0 : (step + 1) / sc.steps.length;
       b.firstChild.style.transform = `scaleX(${f})`;
@@ -1063,6 +1257,7 @@
     else if (key === 'r') restartScene();
     else if (key === 'f' || key === 'F') fullscreen();
     else if (key === 'm' || key === 'M') toggleMotion();
+    else if (key === 't' || key === 'T') document.body.classList.toggle('no-tech');
     else if (key === 's' || key === 'S') toggleMenu();
     else if (key === 'Escape') toggleMenu(false);
     else if (/^[1-9]$/.test(key)) goPos(+key - 1, 0);

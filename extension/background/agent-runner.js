@@ -45,45 +45,82 @@
   // shown: the island is on (every tab, like the old side panel) until the user hides it
   // plan: the backend's live todo list; pendingUpdate: a typed goal change is on its way
   // review: the review panel while phase === 'review' (masked labels only, never values)
-  let ui = {
-    shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '', plan: null, pendingUpdate: false, memory: null,
-    review: null, reviewArmed: false, reviewSites: [],
-  };
+  // Each Chrome window has its own panel and chat (windowId -> state). `ui` is the
+  // state being worked on: the window of the running task while one runs, else the
+  // window that last talked to the runner. Only one task runs at a time.
+  const newWindowState = (windowId) => ({
+    windowId: windowId == null ? null : windowId,
+    shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '', plan: null, pendingUpdate: false,
+    review: null, reviewArmed: false,
+  });
+  const windowStates = new Map();
+  let ui = newWindowState(null);
+  // Settings shared by every window
+  const shared = { memory: null, reviewSites: [] };
+
+  function stateFor(windowId) {
+    if (windowId == null) return ui;
+    let st = windowStates.get(windowId);
+    if (!st) {
+      // The first window to appear adopts a state that had no window yet
+      if (ui.windowId == null && !windowStates.size) { st = ui; st.windowId = windowId; }
+      else st = newWindowState(windowId);
+      windowStates.set(windowId, st);
+    }
+    return st;
+  }
+
+  chrome.windows?.onRemoved?.addListener((windowId) => {
+    const st = windowStates.get(windowId);
+    if (st && st !== ui) { windowStates.delete(windowId); persist(); }
+  });
   let run = null;        // the active task, see startAgent()
   let keepAlive = null;
 
   const uiReady = chrome.storage.session.get(ISLAND_KEY)
     .then((stored) => {
-      if (stored && stored[ISLAND_KEY]) {
-        const saved = stored[ISLAND_KEY];
-        // Older versions tracked visibility per tab
-        if (saved.shown === undefined) saved.shown = Array.isArray(saved.visibleTabs) && saved.visibleTabs.length > 0;
-        delete saved.visibleTabs;
-        ui = { ...ui, ...saved };
+      const saved = stored && stored[ISLAND_KEY];
+      // v2: { windows: [state, ...], current } (older single-window states are dropped)
+      if (saved && Array.isArray(saved.windows)) {
+        saved.windows.forEach((st) => {
+          if (st && st.windowId != null) windowStates.set(st.windowId, { ...newWindowState(st.windowId), ...st });
+        });
+        ui = windowStates.get(saved.current) || windowStates.values().next().value || ui;
       }
-      if (!run && (ui.phase === 'working' || ui.phase === 'ask')) {
-        // The worker restarted in the middle of a task, so that task is gone.
-        const tabId = ui.tabId;
-        ui.phase = 'done';
-        ui.ask = null;
-        addMessage('agent', 'PrivSight was restarted in the middle of the task, so it stopped. Please try again.', 'error');
-        if (tabId) unlockTab(tabId);
-        applySessionMessage({ type: 'SESSION_END' });
+      for (const st of windowStates.values()) {
+        if (!run && (st.phase === 'working' || st.phase === 'ask')) {
+          // The worker restarted in the middle of a task, so that task is gone.
+          const tabId = st.tabId;
+          st.phase = 'done';
+          st.ask = null;
+          ui = st;
+          addMessage('agent', 'PrivSight was restarted in the middle of the task, so it stopped. Please try again.', 'error');
+          if (tabId) unlockTab(tabId);
+          applySessionMessage({ type: 'SESSION_END' });
+        }
       }
     })
     .catch(() => {});
   uiReady.then(() => refreshMemoryUi()).catch(() => {});
 
-  function snapshot() {
+  function snapshot(st = ui) {
     return {
-      phase: ui.phase, messages: ui.messages, ask: ui.ask, status: ui.status, stats: ui.stats || null,
-      plan: ui.plan || null, pendingUpdate: Boolean(ui.pendingUpdate), memory: ui.memory || null,
-      review: ui.phase === 'review' ? ui.review : null, reviewArmed: Boolean(ui.reviewArmed), reviewSites: ui.reviewSites || [],
+      phase: st.phase, messages: st.messages, ask: st.ask, status: st.status, stats: st.stats || null,
+      plan: st.plan || null, pendingUpdate: Boolean(st.pendingUpdate), memory: shared.memory || null,
+      review: st.phase === 'review' ? st.review : null, reviewArmed: Boolean(st.reviewArmed), reviewSites: shared.reviewSites || [],
+      // a task is running in a different window (this window's panel can't start one)
+      busyElsewhere: Boolean(run) && st !== ui,
     };
   }
 
-  function isVisible() {
-    return ui.shown || Boolean(run);
+  /** The panel shows in a window when it was turned on there, or while that window runs the task. */
+  function isVisible(st = ui) {
+    return st.shown || (Boolean(run) && st === ui);
+  }
+
+  function persist() {
+    const windows = [...windowStates.values()];
+    chrome.storage.session.set({ [ISLAND_KEY]: { windows, current: ui.windowId } }).catch(() => {});
   }
 
   /** Sends to a tab's content scripts; resolves the reply, or null on error / timeout. */
@@ -104,13 +141,22 @@
   }
 
   /** Saves the UI state and pushes it to every open tab (tabs without the island ignore it). */
-  function publish() {
-    chrome.storage.session.set({ [ISLAND_KEY]: ui }).catch(() => {});
-    const message = { type: 'ISLAND_STATE', visible: isVisible(), state: snapshot() };
-    chrome.tabs.query({ url: ['http://*/*', 'https://*/*', 'file:///*'] }, (tabs) => {
+  /** Saves the state and pushes one window's panel state to that window's tabs only. */
+  function publish(st = ui) {
+    persist();
+    const message = { type: 'ISLAND_STATE', visible: isVisible(st), state: snapshot(st) };
+    const query = { url: ['http://*/*', 'https://*/*', 'file:///*'] };
+    if (st.windowId != null) query.windowId = st.windowId;
+    chrome.tabs.query(query, (tabs) => {
       if (chrome.runtime.lastError || !tabs) return;
       tabs.forEach((tab) => sendToTab(tab.id, message));
     });
+  }
+
+  /** Shared settings changed (memory, review sites): refresh every window's panel. */
+  function publishAll() {
+    const all = new Set([ui, ...windowStates.values()]);
+    all.forEach((st) => publish(st));
   }
 
   /** Makes sure a tab has the island script (tabs opened before the extension loaded don't). */
@@ -148,6 +194,18 @@
   /** Extension icon: turns the island on / off for every tab (it stays on while a task runs). */
   async function toggleIsland(tab) {
     await uiReady;
+    const st = stateFor(tab?.windowId);
+    if (st !== ui) {
+      // Another window: its own panel, on or off; a running task elsewhere is not touched
+      if (!run) ui = st;
+      else {
+        st.shown = !st.shown;
+        if (st.shown) await ensureIsland(tab);
+        publish(st);
+        if (st.shown && tab?.id) sendToTab(tab.id, { type: 'ISLAND_FOCUS' });
+        return;
+      }
+    }
     if (ui.shown && !run) {
       ui.shown = false;
       publish();
@@ -162,10 +220,11 @@
   // Switching to a tab that was open before the extension loaded: add the island there too
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     uiReady.then(async () => {
-      if (!isVisible()) return;
       const tab = await tabGet(tabId);
+      const st = stateFor(tab?.windowId);
+      if (!isVisible(st)) return;
       if (await ensureIsland(tab)) {
-        sendToTab(tabId, { type: 'ISLAND_STATE', visible: true, state: snapshot() });
+        sendToTab(tabId, { type: 'ISLAND_STATE', visible: true, state: snapshot(st) });
       }
     });
   });
@@ -176,11 +235,56 @@
     if (typeof type !== 'string' || !type.startsWith('ISLAND_')) return false;
     if (sender.id !== chrome.runtime.id) return false;
     const tab = sender.tab || null;
+    // PrivSight's own pages (the dashboard) look at the current task's window
+    const ownPage = typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
 
     uiReady.then(async () => {
+      const st = ownPage || !tab ? ui : stateFor(tab.windowId);
+      if (!run && st !== ui) ui = st;   // idle: this window becomes the one being worked on
+      const elsewhere = st !== ui;      // a task is running in another window
+      if (elsewhere) {
+        switch (type) {
+          case 'ISLAND_HELLO':
+            sendResponse({ ok: true, visible: isVisible(st), state: snapshot(st) });
+            return;
+          case 'ISLAND_SUBMIT':
+          case 'ISLAND_UPDATE': {
+            const text = String(message.prompt || '').trim();
+            if (text) {
+              st.messages = [...st.messages, { role: 'user', text, kind: null, ts: Date.now() },
+                { role: 'agent', text: 'PrivSight is busy with a task in another window. Wait for it to finish, or stop it there, then try again.', kind: 'stopped', ts: Date.now() }].slice(-MAX_MESSAGES);
+              publish(st);
+            }
+            sendResponse({ ok: true });
+            return;
+          }
+          case 'ISLAND_NEW':
+            Object.assign(st, { messages: [], phase: 'idle', ask: null, stats: null, plan: null, pendingUpdate: false });
+            publish(st);
+            sendResponse({ ok: true });
+            return;
+          case 'ISLAND_CLOSE':
+            st.shown = false;
+            publish(st);
+            sendResponse({ ok: true });
+            return;
+          case 'ISLAND_OPEN':
+            openPage(message.target, tab);
+            sendResponse({ ok: true });
+            return;
+          case 'ISLAND_MEMORY':
+            await handleMemoryMessage(message);
+            sendResponse({ ok: true });
+            return;
+          default:
+            // Stop / ask / review belong to the window running the task
+            sendResponse({ ok: false, busyElsewhere: true });
+            return;
+        }
+      }
       switch (type) {
         case 'ISLAND_HELLO':
-          sendResponse({ ok: true, visible: Boolean(tab) && isVisible(), state: snapshot() });
+          sendResponse({ ok: true, visible: (Boolean(tab) || ownPage) && isVisible(), state: snapshot() });
           return;
         case 'ISLAND_SUBMIT':
         case 'ISLAND_UPDATE': {
@@ -275,8 +379,8 @@
   async function refreshMemoryUi() {
     if (!memoryStore) return;
     const [items, on] = await Promise.all([memoryStore.list(), memoryStore.isEnabled()]);
-    ui.memory = { on, items: items.slice(-20).reverse().map((e) => ({ id: e.id, kind: e.kind, text: e.text })) };
-    publish();
+    shared.memory = { on, items: items.slice(-20).reverse().map((e) => ({ id: e.id, kind: e.kind, text: e.text })) };
+    publishAll();
   }
 
   async function handleMemoryMessage(message) {
@@ -292,7 +396,7 @@
    * #overview, #tasks, #logins (saved logins), #memory. An open dashboard tab is reused.
    */
   async function openPage(target, tab) {
-    const section = target === 'profile' ? 'logins' : ['tasks', 'logins', 'memory', 'overview'].includes(target) ? target : 'tasks';
+    const section = target === 'profile' ? 'logins' : ['tasks', 'logins', 'google', 'memory', 'overview'].includes(target) ? target : 'tasks';
     // Saved logins: highlight the site the island was opened on
     let query = '';
     if (section === 'logins') {
@@ -788,12 +892,12 @@
   let reviewArmedNext = false;   // armed while no task runs: applies to the next task's first step
 
   chrome.storage.local.get(REVIEW_SITES_KEY).then((stored) => {
-    ui.reviewSites = Array.isArray(stored?.[REVIEW_SITES_KEY]) ? stored[REVIEW_SITES_KEY] : [];
+    shared.reviewSites = Array.isArray(stored?.[REVIEW_SITES_KEY]) ? stored[REVIEW_SITES_KEY] : [];
   }).catch(() => {});
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes[REVIEW_SITES_KEY]) {
-      ui.reviewSites = Array.isArray(changes[REVIEW_SITES_KEY].newValue) ? changes[REVIEW_SITES_KEY].newValue : [];
-      publish();
+      shared.reviewSites = Array.isArray(changes[REVIEW_SITES_KEY].newValue) ? changes[REVIEW_SITES_KEY].newValue : [];
+      publishAll();
     }
   });
 
@@ -803,16 +907,16 @@
 
   function isReviewSite(url) {
     const host = hostOf(url);
-    return Boolean(host) && (ui.reviewSites || []).includes(host);
+    return Boolean(host) && (shared.reviewSites || []).includes(host);
   }
 
   async function setReviewSite(host, on) {
     const clean = host.replace(/^www\./, '').toLowerCase();
     if (!clean) return;
-    const sites = new Set(ui.reviewSites || []);
+    const sites = new Set(shared.reviewSites || []);
     if (on) sites.add(clean); else sites.delete(clean);
-    ui.reviewSites = [...sites];
-    await chrome.storage.local.set({ [REVIEW_SITES_KEY]: ui.reviewSites }).catch(() => {});
+    shared.reviewSites = [...sites];
+    await chrome.storage.local.set({ [REVIEW_SITES_KEY]: shared.reviewSites }).catch(() => {});
     publish();
   }
 
@@ -1166,7 +1270,7 @@
     };
     reviewArmedNext = false;
     // Review may come up on this task: start loading the name finder now
-    if (r.reviewArmed || (ui.reviewSites || []).length) warmPiiEngine();
+    if (r.reviewArmed || (shared.reviewSites || []).length) warmPiiEngine();
     run = r;
 
     ui.tabId = tab.id;

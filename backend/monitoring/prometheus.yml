@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 5s       # near real time: a judge's action shows up within ~10 s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: privsight-backend
+    metrics_path: /metrics
+    static_configs:
+      # The backend runs on the other laptop (uvicorn app.serve:app --port 8000).
+      # If it moves (e.g. to this machine: "host.docker.internal:8000"), change it here
+      # and restart: docker compose restart prometheus
+      - targets: ["172.1.58.61:8000"]
+        labels:
+          service: privsight

@@ -7,6 +7,7 @@
   <meta name="description" content="PrivSight privacy analytics: what was redacted, where, and when — computed locally from your session history." />
   <link rel="stylesheet" href="dashboard.css" />
   <link rel="stylesheet" href="hub.css" />
+  <link rel="stylesheet" href="theme.css" />
 </head>
 <body>
 
@@ -26,6 +27,9 @@
       <a class="hub-tab" role="tab" href="#logins" data-tab="logins">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
         <span>Saved logins</span></a>
+      <a class="hub-tab" role="tab" href="#google" data-tab="google">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+        <span>Google Calendar</span><i class="hub-ok" id="hub-google-dot" hidden></i></a>
       <a class="hub-tab" role="tab" href="#memory" data-tab="memory">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.6 2.4 4.8.8.8 1.1 1.6 1.1 2.7V18h5v-1.5c0-1.1.3-1.9 1.1-2.7C16.8 12.6 18 11.2 18 9a6 6 0 0 0-6-6z"/><path d="M10 21h4"/></svg>
         <span>Memory</span></a>
@@ -426,6 +430,57 @@
   <!-- ══ Saved logins: the vault page, embedded (profile/profile.html) ══ -->
   <main class="hub-panel hub-panel--frame" id="hub-logins" data-panel="logins" hidden>
     <iframe id="hub-logins-frame" title="Saved logins"></iframe>
+  </main>
+
+  <!-- ══ Google Calendar: sign-in and what PrivSight may do (background/google.js) ══ -->
+  <main class="db-main hub-panel" id="hub-google" data-panel="google" hidden>
+    <section class="hub-head">
+      <h1 class="db-hero__title">Google Calendar</h1>
+      <p class="db-hero__sub">Let the agent find when you're free and add bookings you approve. The sign-in stays in Chrome and never reaches PrivSight's server or the AI.</p>
+    </section>
+
+    <div class="hub-grid">
+      <section class="db-card hub-g-main">
+        <div class="hub-g-top">
+          <div class="hub-g-icon" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8.5 15l2 2 4-4"/></svg>
+          </div>
+          <div class="hub-g-state">
+            <span class="hub-pill" id="hub-g-pill" data-phase="idle">Checking…</span>
+            <h2 id="hub-g-title">Google Calendar</h2>
+            <p id="hub-g-text">Checking the connection…</p>
+          </div>
+        </div>
+        <div class="hub-g-actions">
+          <button class="hub-gbtn" id="hub-g-connect" type="button" hidden>
+            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+            <span>Sign in with Google</span>
+          </button>
+          <button class="db-btn db-btn--danger db-btn--sm" id="hub-g-disconnect" type="button" hidden>Disconnect</button>
+        </div>
+        <p class="hub-g-error" id="hub-g-error" role="alert" hidden></p>
+        <p class="hub-g-small" id="hub-g-small"></p>
+      </section>
+
+      <section class="db-card hub-g-perms">
+        <header class="db-card__head"><div><h2 class="db-card__title">What PrivSight can do</h2><p class="db-card__sub">Two permissions, nothing more</p></div></header>
+        <ul class="hub-g-list">
+          <li class="yes"><b>See when you're busy</b><span>Free/busy times only, never event names, people or places.</span></li>
+          <li class="yes"><b>Add an event</b><span>Only after you click Add in the PrivSight panel.</span></li>
+          <li class="no"><b>Read or change your existing events</b><span>Not possible with these permissions.</span></li>
+          <li class="no"><b>Share your sign-in</b><span>The token lives in Chrome's memory and is gone when Chrome closes.</span></li>
+        </ul>
+      </section>
+
+      <section class="db-card hub-g-try">
+        <header class="db-card__head"><div><h2 class="db-card__title">Try it</h2><p class="db-card__sub">Ask in the PrivSight panel on any page</p></div></header>
+        <ul class="hub-g-prompts">
+          <li>“Find a free hour for me tomorrow afternoon”</li>
+          <li>“Book a haircut this weekend when I'm free, and add it to my calendar”</li>
+          <li>“Am I free on Friday evening?”</li>
+        </ul>
+      </section>
+    </div>
   </main>
 
   <!-- ══ Memory between tasks ══ -->

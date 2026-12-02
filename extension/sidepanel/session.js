@@ -170,7 +170,7 @@
   // sidepanel.js requires zero changes.
   // ---------------------------------------------------------------------------
 
-  const WS_URL = 'ws://localhost:8000/ws/task';
+  const WS_URL = 'ws://172.1.58.61:8000/ws/task';
 
   /** "https://www.amazon.in/orders?x=1" -> "www.amazon.in"; anything that isn't a web page -> null. */
   function hostOnly(value) {

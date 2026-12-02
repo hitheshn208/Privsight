@@ -298,3 +298,46 @@ h1 { background: linear-gradient(180deg, #fff 30%, #bfdbfe); -webkit-background-
 .embed .pf-vault-badge.is-none { background: rgba(248, 113, 113, .1); color: var(--danger); border-color: rgba(248, 113, 113, .35); }
 
 @media (prefers-reduced-motion: reduce) { .embed .pf-card, .embed .pf-item { animation: none; transition: none; } }
+
+/* Google Calendar has its own dashboard section (#google): not repeated here */
+.embed #pf-google { display: none; }
+.embed .pf-main > .pf-row { grid-column: 1 / -1; }
+
+/* ── Dashboard "Instrument" theme (dashboard/theme.css), mirrored for the embedded page ── */
+.embed {
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
+  --tick: rgba(96, 165, 250, .55);
+  --hair: rgba(148, 180, 230, .12);
+  --border: var(--hair);
+}
+.embed .pf-header { padding-top: 44px; padding-bottom: 24px; border-bottom: 1px solid var(--hair); margin-bottom: 18px; }
+.embed .pf-header > div::before { content: '§ 03 · Credentials'; display: block; margin-bottom: 14px; font: 600 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+.embed h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(34px, 4vw, 48px); letter-spacing: -0.01em; line-height: 1.05; }
+.embed .pf-sub { font-size: 14.5px; line-height: 1.6; max-width: 640px; margin-top: 10px; }
+.embed .pf-main { padding-top: 16px; }
+.embed .pf-card, .embed .pf-card:hover {
+  border-radius: 6px; border: 1px solid var(--hair); box-shadow: 0 24px 48px -36px rgba(0, 0, 0, .9);
+  background:
+    linear-gradient(var(--tick), var(--tick)) top left / 12px 1px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) top left / 1px 12px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) bottom right / 12px 1px no-repeat,
+    linear-gradient(var(--tick), var(--tick)) bottom right / 1px 12px no-repeat,
+    rgba(9, 14, 24, .72);
+}
+.embed .pf-card:hover { border-color: rgba(148, 180, 230, .2); }
+.embed .pf-card h2 { font-family: var(--serif); font-size: 20px; font-weight: 500; letter-spacing: 0; }
+.embed .pf-card h3, .embed .vf-form h2 { font-family: var(--serif); font-weight: 500; font-size: 24px; letter-spacing: 0; }
+.embed .pf-field > span:first-child { font: 600 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.embed .pf-field input, .embed #pf-search { border-radius: 4px; }
+.embed .pf-btn, .embed .vf-wide { border-radius: 4px; }
+.embed .pf-btn--primary, .embed .pf-btn--primary:hover { background: #3b82f6; box-shadow: 0 10px 24px -14px rgba(59, 130, 246, .9); }
+.embed .vf-warn, .embed .vf-note, .embed .pf-notice { border-radius: 4px; }
+.embed .pf-vault-badge { border-radius: 3px; font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; padding: 5px 9px; }
+.embed .pf-list { gap: 0; }
+.embed .pf-item, .embed .pf-item:hover { border-radius: 0; border: 0; border-top: 1px solid var(--hair); background: none; transform: none; padding: 16px 4px; box-shadow: none; }
+.embed .pf-item:hover { background: linear-gradient(90deg, rgba(59, 130, 246, .08), transparent 70%); }
+.embed .pf-item.is-current { box-shadow: inset 2px 0 0 var(--accent); }
+.embed .pf-mono { border-radius: 4px; font-family: var(--serif); font-weight: 600; }
+.embed .pf-origin { font-family: var(--mono); font-size: 10.5px; letter-spacing: .04em; }
+.embed .pf-toggle__slider { border-radius: 4px; } .embed .pf-toggle__slider::before { border-radius: 3px; }

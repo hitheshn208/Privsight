@@ -16,8 +16,8 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const TABS = ['overview', 'tasks', 'logins', 'memory'];
-  const LABELS = { overview: 'Overview', tasks: 'Tasks', logins: 'Saved logins', memory: 'Memory' };
+  const TABS = ['overview', 'tasks', 'logins', 'google', 'memory'];
+  const LABELS = { overview: 'Overview', tasks: 'Tasks', logins: 'Saved logins', google: 'Google Calendar', memory: 'Memory' };
   let tab = 'overview';
   let state = null;
 
@@ -39,6 +39,7 @@
     document.title = `PrivSight — ${LABELS[tab]}`;
     if (tab === 'logins') loadLogins();
     if (tab === 'tasks' || tab === 'memory') refresh();
+    if (tab === 'google') googleRefresh();
     window.scrollTo(0, 0);
   }
   const fromHash = () => location.hash.replace(/^#/, '');
@@ -192,5 +193,61 @@
     refresh();
   });
 
+  // ── Google Calendar (background/google.js: GOOGLE_* messages; the token never reaches this page) ──
+  const GOOGLE_ERRORS = {
+    not_configured: 'Google rejected the setup. Check the Web application client ID in manifest.json and its redirect URI (see GOOGLE_SETUP.md).',
+    needs_interaction: 'Your Google sign-in has expired. Sign in again.',
+    cancelled: 'Sign-in was cancelled or blocked. While PrivSight is in testing, only accounts added as test users can sign in.',
+    missing_scopes: 'Both permissions are needed (see busy times, add events). Sign in again and keep both ticked.',
+    unsupported: 'This browser does not support Google sign-in for extensions.',
+  };
+  function googleShow(s, since) {
+    const { configured, connected } = s;
+    $('hub-google-dot').hidden = !connected;
+    $('hub-g-connect').hidden = !configured || connected;
+    $('hub-g-disconnect').hidden = !connected;
+    const pill = $('hub-g-pill');
+    if (!configured) {
+      pill.dataset.phase = 'failed'; pill.textContent = 'Not set up';
+      $('hub-g-title').textContent = 'Google sign-in is not set up';
+      $('hub-g-text').textContent = 'Add the OAuth client ID to manifest.json to turn this on. GOOGLE_SETUP.md has the steps.';
+      $('hub-g-small').textContent = '';
+    } else if (connected) {
+      pill.dataset.phase = 'done'; pill.textContent = 'Connected';
+      $('hub-g-title').textContent = 'Your calendar is connected';
+      $('hub-g-text').textContent = 'The agent can check when you are free and add events you approve.';
+      $('hub-g-small').textContent = `${since ? `Connected ${new Date(since).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}. ` : ''}The sign-in renews quietly while you stay signed in to Google.`;
+    } else {
+      pill.dataset.phase = 'idle'; pill.textContent = 'Not connected';
+      $('hub-g-title').textContent = 'Connect your Google Calendar';
+      $('hub-g-text').textContent = 'Sign in with any Google account. You choose the permissions on Google’s screen.';
+      $('hub-g-small').textContent = 'While PrivSight is in testing, Google may show an “unverified app” notice. Click Continue.';
+    }
+  }
+  async function googleRefresh() {
+    const s = await send({ type: 'GOOGLE_STATUS' });
+    let since = null;
+    try { since = (await chrome.storage.local.get('privsightGoogle')).privsightGoogle?.at || null; } catch (_) {}
+    googleShow({ configured: Boolean(s?.configured), connected: Boolean(s?.connected) }, since);
+  }
+  async function googleAct(type, button) {
+    const err = $('hub-g-error');
+    err.hidden = true;
+    button.disabled = true;
+    button.classList.add('is-busy');
+    const resp = await send({ type });
+    button.disabled = false;
+    button.classList.remove('is-busy');
+    if (!resp?.ok) { err.textContent = GOOGLE_ERRORS[resp?.error] || 'Something went wrong. Please try again.'; err.hidden = false; }
+    await googleRefresh();
+  }
+  $('hub-g-connect').addEventListener('click', (e) => googleAct('GOOGLE_CONNECT', e.currentTarget));
+  $('hub-g-disconnect').addEventListener('click', (e) => {
+    if (!confirm('Disconnect Google Calendar? PrivSight will revoke its access.')) return;
+    googleAct('GOOGLE_DISCONNECT', e.currentTarget);
+  });
+  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.privsightGoogle) googleRefresh(); });
+
   show(fromHash());
+  googleRefresh();   // the sidebar shows a green dot when connected
 })();

@@ -1,3 +1,7 @@
+# One command starts Redis + monitoring:   docker compose up -d
+#   Prometheus  http://localhost:9090   (scrapes the backend's /metrics every 5 s)
+#   Grafana     http://localhost:3000   (dashboard "PrivSight — Live Monitoring", opens without login)
+# The backend itself runs on the host:    uvicorn app.serve:app --host 0.0.0.0 --port 8000
 services:
   redis:
     # langgraph-checkpoint-redis needs the RedisJSON + RediSearch modules,
@@ -15,5 +19,47 @@ services:
       timeout: 3s
       retries: 5
 
+  prometheus:
+    image: prom/prometheus:v2.53.2
+    container_name: privsight-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach the backend on the host (Linux too)
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: privsight-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Judges can view the dashboard without an account (read-only)
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/privsight.json
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 5s
+      GF_USERS_DEFAULT_THEME: dark
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
 volumes:
   redis-data:
+  prometheus-data:
+  grafana-data:
