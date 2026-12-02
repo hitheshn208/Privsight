@@ -18,6 +18,12 @@ class ElementSnapshot(BaseModel):
     disabled: bool = False
     redacted: bool = False
     redaction_reason: Optional[str] = None
+    # Form state (never typed values). null = unknown or private (the extension
+    # hides it for fields like gender, health, ID or payment).
+    options: Optional[List[str]] = None     # native <select>: option labels (redacted like page text)
+    selected: Optional[str] = None          # select: label of the chosen option; option / tab: "true" if selected
+    checked: Optional[bool] = None          # checkbox / radio / switch on or off
+    expanded: Optional[bool] = None         # combobox / menu / details open or closed
 
 
 class ClientSnapshot(BaseModel):
@@ -83,6 +89,8 @@ class ClientMessage(BaseModel):
 ActionType = Literal[
     "click",
     "type_text",
+    "select_option",
+    "set_checked",
     "scroll",
     "open_url",
     "new_tab",
@@ -114,6 +122,9 @@ class AgentAction(BaseModel):
     reason: Optional[str] = None
     # ask_user: the question shown in the PrivSight chat
     question: Optional[str] = None
+    # select_option / set_checked
+    option: Optional[str] = None
+    checked: Optional[bool] = None
     # Calendar actions
     from_date: Optional[str] = None
     to_date: Optional[str] = None

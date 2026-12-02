@@ -20,6 +20,11 @@ def describe_action(action: dict, state: dict) -> str:
     if kind == "type_text":
         suffix = " +Enter" if action.get("submit") else ""
         return f'type "{_clip(action.get("text"), 30)}" into {element_body(state, action.get("target_id"))}{suffix}'
+    if kind == "select_option":
+        return f'select "{_clip(action.get("option"), 30)}" in {element_body(state, action.get("target_id"))}'
+    if kind == "set_checked":
+        verb = "tick" if action.get("checked") else "untick"
+        return f"{verb} {element_body(state, action.get('target_id'))}"
     if kind == "scroll":
         return f"scroll {action.get('direction') or 'down'}"
     if kind == "open_url":

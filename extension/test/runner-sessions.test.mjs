@@ -402,3 +402,48 @@ test('Alt+R review, Cancel: full redaction for that step', async () => {
   assert.ok(!cap.review, 'no review options: default full redaction');
   assert.ok(b.typesTo(1).includes('REVIEW_CANCEL'));
 });
+
+// ── Dashboard: "Always review before sending" ──────────────────────
+
+const fromDashboard = (b, message) => new Promise((resolve) => {
+  b.ev.runtimeMessage.fire(message, { id: 'ext', url: 'chrome-extension://ext/dashboard/dashboard.html' }, resolve);
+});
+
+test('dashboard "Always review before sending": every page step is reviewed', async () => {
+  const b = setup({
+    planReplies: [{ type: 'OBSERVE', reasoning: 'look' }],
+    turnReplies: [
+      { type: 'SCROLL', direction: 'down', reasoning: 'more' },
+      { type: 'DONE', is_complete: true, text: 'Done' },
+    ],
+    // Nothing personal on these pages: review checks, then goes straight through
+    tabReply: (tabId, m) => (m.type === 'REVIEW_START' ? { ok: true, state: { items: [], checking: false } } : null),
+  });
+  await b.R.toggleIsland({ ...b.tabs.get(1) });
+  const resp = await fromDashboard(b, { type: 'ISLAND_REVIEW_ALWAYS', on: true });
+  assert.equal(resp.ok, true);
+  assert.equal(b.chrome.storage.local.data['privsight-review-always'], true, 'saved');
+  await flush();
+  assert.equal(b.lastState(1).state.reviewAlways, true, 'the state says so (dashboard switch)');
+
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'find my order' });
+  await flush(1500);
+  const types = b.typesTo(1).filter((t) => t === 'REVIEW_START' || t === 'CAPTURE_STATE');
+  assert.deepEqual(types, ['REVIEW_START', 'CAPTURE_STATE', 'REVIEW_START', 'CAPTURE_STATE'], 'review before each capture');
+  assert.equal(b.lastState(1).state.messages.at(-1).text, 'Done');
+});
+
+test('switched off (default): no review on normal steps', async () => {
+  const b = setup({
+    planReplies: [{ type: 'OBSERVE', reasoning: 'look' }],
+    turnReplies: [{ type: 'DONE', is_complete: true, text: 'Done' }],
+  });
+  await b.R.toggleIsland({ ...b.tabs.get(1) });
+  await flush();
+  assert.equal(b.lastState(1).state.reviewAlways, false);
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'find my order' });
+  await flush(300);
+  assert.ok(!b.typesTo(1).includes('REVIEW_START'));
+  await fromDashboard(b, { type: 'ISLAND_REVIEW_ALWAYS', on: false });
+  assert.equal(b.chrome.storage.local.data['privsight-review-always'], false);
+});

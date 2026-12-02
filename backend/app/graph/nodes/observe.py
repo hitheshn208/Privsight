@@ -35,6 +35,11 @@ def _classify(last: dict, url: str, page_sig: str, hashes: list[str]) -> tuple[s
         return "submitted, but the page did not navigate (the search may not have run); click the search/submit button instead of typing again", False
     if kind == "request_user_input":
         return "user finished", None
+    if kind in ("select_option", "set_checked"):
+        # Form state is part of the element lines, so a real change shows up in page_sig
+        if page_sig == last.get("page_sig"):
+            return "no visible change (the dropdown / box did not change; check the option or the element)", False
+        return "done", True
     if kind == "scroll":
         # Exploration, never progress: every scroll shows different viewport elements.
         if page_sig == last.get("page_sig"):

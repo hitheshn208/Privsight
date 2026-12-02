@@ -31,7 +31,10 @@
   // ─── Configuration & State ─────────────────────────────
   const CONFIG = {
     chars: '0123456789',
-    selectors: "a, button, input, textarea, select, [role='button'], [role='link'], [role='checkbox'], [tabindex]:not([tabindex='-1'])",
+    selectors: "a, button, input, textarea, select, summary, [role='button'], [role='link'], [role='checkbox'], "
+      + "[role='option'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='combobox'], "
+      + "[role='tab'], [role='switch'], [role='radio'], [role='treeitem'], [contenteditable='true'], [contenteditable=''], "
+      + "[tabindex]:not([tabindex='-1'])",
     badgeClass: 'llm-hint-badge',
   };
 
@@ -786,6 +789,118 @@
     return hint;
   }
 
+  // ─── Form state (dropdowns, checkboxes, custom widgets) ──
+  // Labels / names that mark a field as private: its state is never sent.
+  const PRIVATE_FIELD = /\b(?:gender|sex|religion|caste|health|medical|disabilit\w*|salary|income|aadha?a?r|pan|passport|ssn|card|cvv|cvc|bank|account|otp|password|pin|date of birth|dob)\b/i;
+
+  function isPrivateField(el, label) {
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (/\bcc-|\bsex\b|\bbday/.test(ac)) return true;
+    return PRIVATE_FIELD.test(`${label || ''} ${el.getAttribute('name') || ''} ${el.id || ''}`);
+  }
+
+  const optionLabel = (o) => String(o.text || o.label || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+  /**
+   * { options, selected, checked, expanded } for one element. Read while the
+   * page is redacted (so option labels are already masked) and before the
+   * screenshot step blanks form values. Private / redacted fields get only
+   * `expanded` (open / closed says nothing about the user).
+   */
+  function formStateOf(el, tagName, role, inputType, label, isRedacted) {
+    const state = { options: null, selected: null, checked: null, expanded: null };
+    const ariaExpanded = el.getAttribute('aria-expanded');
+    if (ariaExpanded === 'true' || ariaExpanded === 'false') state.expanded = ariaExpanded === 'true';
+    else if (tagName === 'summary' && el.parentElement?.tagName === 'DETAILS') state.expanded = Boolean(el.parentElement.open);
+    if (isRedacted || isPrivateField(el, label)) return state;
+    if (tagName === 'select') {
+      state.options = Array.from(el.options || []).slice(0, 25).map(optionLabel).filter(Boolean);
+      const chosen = el.selectedOptions && el.selectedOptions[0];
+      state.selected = chosen ? optionLabel(chosen) || null : null;
+    } else if (inputType === 'checkbox' || inputType === 'radio') {
+      state.checked = Boolean(el.checked);
+    } else if (/^(?:checkbox|radio|switch|menuitemcheckbox|menuitemradio)$/.test(role || '')) {
+      const a = el.getAttribute('aria-checked');
+      if (a === 'true' || a === 'false' || a === 'mixed') state.checked = a === 'true';
+    } else if (/^(?:option|tab|treeitem)$/.test(role || '') && el.getAttribute('aria-selected') === 'true') {
+      state.selected = 'true';
+    }
+    return state;
+  }
+
+  /** "India" -> the matching <option> (exact, then starts-with, then contains; any case). */
+  function findOption(candidates, wanted, labelOf) {
+    const w = String(wanted || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!w) return null;
+    const labels = candidates.map((c) => labelOf(c).toLowerCase());
+    let i = labels.findIndex((l) => l === w);
+    if (i < 0) i = labels.findIndex((l) => l.startsWith(w));
+    if (i < 0) i = labels.findIndex((l) => l.includes(w));
+    return i >= 0 ? candidates[i] : null;
+  }
+
+  function fireClick(el) {
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    el.focus?.();
+    el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+    el.click();
+  }
+
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+  /** Native <select>, or a custom combobox / listbox (opened first if closed). */
+  async function selectOption(el, wanted) {
+    if (el instanceof HTMLSelectElement) {
+      const options = Array.from(el.options);
+      const match = findOption(options, wanted, optionLabel);
+      if (!match) throw new Error(`No option "${wanted}" in that dropdown. Options are: ${options.map(optionLabel).filter(Boolean).slice(0, 25).join(', ')}`);
+      el.focus();
+      el.selectedIndex = options.indexOf(match);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+    // Custom dropdown: open it, then click the option
+    if (el.getAttribute('aria-expanded') !== 'true') {
+      fireClick(el);
+      await nextFrame();
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const owned = (el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '').split(/\s+/)
+      .map((id) => id && document.getElementById(id)).filter(Boolean);
+    const scope = owned.length ? owned : [document];
+    const visible = (o) => o.getClientRects().length > 0 && getComputedStyle(o).visibility !== 'hidden';
+    const options = scope.flatMap((root) => Array.from(root.querySelectorAll("[role='option'], [role='menuitem'], [role='menuitemradio']"))).filter(visible);
+    const textOf = (o) => (o.getAttribute('aria-label') || o.textContent || '').replace(/\s+/g, ' ').trim();
+    const match = findOption(options, wanted, textOf);
+    if (!match) throw new Error(`No option "${wanted}" in that dropdown${options.length ? `. Options are: ${options.map(textOf).filter(Boolean).slice(0, 25).join(', ')}` : ' (it did not open)'}`);
+    match.scrollIntoView({ block: 'nearest' });
+    fireClick(match);
+  }
+
+  function isOn(el) {
+    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) return el.checked;
+    return el.getAttribute('aria-checked') === 'true';
+  }
+
+  /** Types into a rich-text editor (contenteditable) the way frameworks expect. */
+  function typeRichText(el, text) {
+    el.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    let inserted = false;
+    try { inserted = document.execCommand && document.execCommand('insertText', false, text); } catch (_) { inserted = false; }
+    if (!inserted || el.textContent !== text) {
+      el.textContent = text;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    }
+  }
+
   // ─── Capture & Hints Engine ─────────────────────────────
   async function capturePage(opts = {}) {
     // Review mode (opt-in): the user's choices for this page, else null
@@ -953,7 +1068,8 @@
         a: 'link', button: 'button', input: 'textbox', textarea: 'textbox',
         select: 'listbox', img: 'img', checkbox: 'checkbox', radio: 'radio',
       };
-      const inputType = tagName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : null;
+      const inputType = tagName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase()
+        : (el.isContentEditable && tagName !== 'input' && tagName !== 'textarea') ? 'richtext' : null;
       const implicitRole = inputType === 'checkbox' ? 'checkbox'
         : inputType === 'radio' ? 'radio'
         : implicitRoleMap[tagName] || null;
@@ -1002,6 +1118,9 @@
       // apart ("Order ID [REDACTED] shipped"). Password / face redactions drop it.
       const safeText  = isRedacted && redactionReason !== 'pii' ? null : textContent;
       const safeValue = isRedacted ? null : elementValue;
+      // Form state (on/off, chosen option, open/closed). Never typed values;
+      // nothing at all for private fields (isPrivateField).
+      const form = formStateOf(el, tagName, role, inputType, textContent || ariaLabel || el.getAttribute('placeholder'), isRedacted);
 
       // Unified element descriptor compatible with the new backend snapshot schema
       sanitizedDom.push({
@@ -1016,7 +1135,10 @@
         placeholder:      el.getAttribute('placeholder') || null,
         aria_label:       ariaLabel,
         disabled:         Boolean(el.disabled),
-        checked:          null,
+        checked:          form.checked,
+        options:          form.options,
+        selected:         form.selected,
+        expanded:         form.expanded,
         redacted:         isRedacted,
         redaction_reason: redactionReason,
         // Legacy field kept for backward compatibility with action executor (findElement)
@@ -1445,7 +1567,7 @@
     // (reload, navigation, target replaced/relabelled), don't act on it: the
     // side panel discards the action and the agent decides again on a fresh
     // capture. A few string compares, so this costs well under 1 ms.
-    if (type === 'CLICK' || type === 'TYPE') {
+    if (type === 'CLICK' || type === 'TYPE' || type === 'SELECT_OPTION' || type === 'SET_CHECKED') {
       const reason = staleReason(action);
       if (reason) {
         console.info(`[PrivSight Executor] Skipped stale ${type}: ${reason}`);
@@ -1494,7 +1616,18 @@
 
           const textToType = action.text || '';
 
-          // React / modern SPA input value setter compatibility
+          // A dropdown: pick the option instead of crashing on .value
+          if (el instanceof HTMLSelectElement) {
+            await selectOption(el, textToType);
+            break;
+          }
+          // Rich-text editors (chat / comment boxes) have no .value
+          if (el.isContentEditable && !(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) {
+            typeRichText(el, textToType);
+            break;
+          }
+
+          // React / modern SPA input value setter compatibility (the element's own prototype)
           const valuePrototype = el instanceof HTMLTextAreaElement
             ? HTMLTextAreaElement.prototype
             : HTMLInputElement.prototype;
@@ -1514,6 +1647,26 @@
 
           if (action.submit) {
             submittedVia = await submitTypedField(el);
+          }
+          break;
+        }
+
+        case 'SELECT_OPTION': {
+          const el = findElement(action.data_hint, action.element_id);
+          if (!el) throw new Error(`Target element not found for SELECT_OPTION (hint: ${action.data_hint})`);
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          await selectOption(el, action.option || action.text || '');
+          break;
+        }
+
+        case 'SET_CHECKED': {
+          const el = findElement(action.data_hint, action.element_id);
+          if (!el) throw new Error(`Target element not found for SET_CHECKED (hint: ${action.data_hint})`);
+          const want = action.checked !== false;
+          // Only click when it differs: never undoes a choice by accident
+          if (isOn(el) !== want) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            fireClick(el);
           }
           break;
         }

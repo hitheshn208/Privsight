@@ -97,6 +97,26 @@ def _to_action(call: dict) -> dict:
         return AgentAction(type=call["name"], reason=args.get("reason")).model_dump(exclude_none=True)
 
 
+def option_matches(wanted: str, options: list[str]) -> bool:
+    """Same loose matching as the extension: exact, then starts-with, then contains (any case)."""
+    w = " ".join(str(wanted).split()).lower()
+    labels = [" ".join(str(o).split()).lower() for o in options]
+    return any(l == w for l in labels) or any(l.startswith(w) for l in labels) or any(w in l for l in labels)
+
+
+def _option_error(args: dict, state: dict) -> str | None:
+    option = str(args.get("option") or "").strip()
+    if not option:
+        return "select_option needs `option`: the label of the option to pick."
+    target = next((el for el in state.get("elements", []) if el["id"] == args.get("target_id")), None)
+    options = (target or {}).get("options") or []
+    # Custom dropdowns don't list their options until opened: allowed (the extension opens it)
+    if options and not option_matches(option, options):
+        shown = ", ".join(f'"{o}"' for o in options[:25])
+        return f'"{option}" is not an option of that dropdown. Its options are: {shown}.'
+    return None
+
+
 def _validate(call: dict | None, state: dict, image_attached: bool) -> str | None:
     """Returns an error message for the model, or None if the call is usable."""
     if call is None:
@@ -111,12 +131,18 @@ def _validate(call: dict | None, state: dict, image_attached: bool) -> str | Non
         if error:
             return error
 
-    if name in ("click", "type_text"):
+    if name in ("click", "type_text", "select_option", "set_checked"):
         ids = {el["id"] for el in state.get("elements", [])}
         if args.get("target_id") not in ids:
             return f"Error: id {args.get('target_id')} is not in the current element list. Pick a listed id, or scroll/read_page."
     if name == "type_text" and not isinstance(args.get("text"), str):
         return "type_text needs `text`."
+    if name == "select_option":
+        error = _option_error(args, state)
+        if error:
+            return error
+    if name == "set_checked" and not isinstance(args.get("checked"), bool):
+        return "set_checked needs `checked`: true to tick, false to untick."
     if name == "open_url" and not str(args.get("url") or "").strip():
         return "open_url needs a `url`."
     if name == "request_screenshot" and (image_attached or not screenshot_allowed(state)):

@@ -138,6 +138,10 @@
       : [el('li', 'empty', 'Nothing yet.')]));
 
     // Review settings
+    $('hub-always').checked = Boolean(s.reviewAlways);
+    $('hub-always-sub').textContent = s.reviewAlways
+      ? 'On: before every step, PrivSight shows what the AI would see and waits for you to choose. Steps with nothing personal go straight through.'
+      : 'Every page and screenshot: you choose what the AI may see before each step is sent, on every site.';
     $('hub-arm').textContent = s.reviewArmed ? 'On' : 'Turn on';
     $('hub-arm').classList.toggle('is-on', Boolean(s.reviewArmed));
     $('hub-arm').disabled = Boolean(s.reviewArmed);
@@ -156,6 +160,10 @@
   }
 
   $('hub-arm').addEventListener('click', async () => { await send({ type: 'ISLAND_REVIEW_ARM' }); refresh(); });
+  $('hub-always').addEventListener('change', async (e) => {
+    await send({ type: 'ISLAND_REVIEW_ALWAYS', on: e.target.checked });
+    refresh();
+  });
   $('hub-site-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = $('hub-site-input');

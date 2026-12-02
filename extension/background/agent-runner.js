@@ -62,7 +62,7 @@
   const sessions = new Map();   // scope -> state
   let ui = newSessionState(null);
   // Settings shared by every session
-  const shared = { memory: null, reviewSites: [] };
+  const shared = { memory: null, reviewSites: [], reviewAlways: false };
   // What a tab outside every session is told (it shows nothing)
   const EMPTY = newSessionState(null);
 
@@ -161,6 +161,7 @@
       phase: st.phase, messages: st.messages, ask: st.ask, status: st.status, stats: st.stats || null,
       plan: st.plan || null, pendingUpdate: Boolean(st.pendingUpdate), memory: shared.memory || null,
       review: st.phase === 'review' ? st.review : null, reviewArmed: Boolean(st.reviewArmed), reviewSites: shared.reviewSites || [],
+      reviewAlways: Boolean(shared.reviewAlways),
       // a task is running in another session (this one can't start one)
       busyElsewhere: Boolean(run) && st !== ui,
     };
@@ -385,6 +386,10 @@
           return;
         case 'ISLAND_REVIEW_ARM':
           await armReview(tab);
+          sendResponse({ ok: true });
+          return;
+        case 'ISLAND_REVIEW_ALWAYS':
+          await setReviewAlways(Boolean(message.on));
           sendResponse({ ok: true });
           return;
         case 'ISLAND_REVIEW_SITE':
@@ -973,15 +978,31 @@
   // that sends a page, in that session's task. A task that never sends a page
   // (a chat reply such as "Hii") leaves it armed for the next one.
 
-  chrome.storage.local.get(REVIEW_SITES_KEY).then((stored) => {
+  // Dashboard switch: review EVERY step that sends the page (all sites)
+  const REVIEW_ALWAYS_KEY = 'privsight-review-always';
+
+  chrome.storage.local.get([REVIEW_SITES_KEY, REVIEW_ALWAYS_KEY]).then((stored) => {
     shared.reviewSites = Array.isArray(stored?.[REVIEW_SITES_KEY]) ? stored[REVIEW_SITES_KEY] : [];
+    shared.reviewAlways = stored?.[REVIEW_ALWAYS_KEY] === true;
   }).catch(() => {});
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[REVIEW_SITES_KEY]) {
+    if (area !== 'local') return;
+    if (changes[REVIEW_SITES_KEY]) {
       shared.reviewSites = Array.isArray(changes[REVIEW_SITES_KEY].newValue) ? changes[REVIEW_SITES_KEY].newValue : [];
       publishAll();
     }
+    if (changes[REVIEW_ALWAYS_KEY]) {
+      shared.reviewAlways = changes[REVIEW_ALWAYS_KEY].newValue === true;
+      publishAll();
+    }
   });
+
+  async function setReviewAlways(on) {
+    shared.reviewAlways = Boolean(on);
+    await chrome.storage.local.set({ [REVIEW_ALWAYS_KEY]: shared.reviewAlways }).catch(() => {});
+    if (shared.reviewAlways) warmPiiEngine();
+    publishAll();
+  }
 
   function hostOf(url) {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
@@ -1069,7 +1090,7 @@
   function withRealValues(r, action) {
     if (!r.placeholders.size || typeof PrivSightPlaceholders === 'undefined') return action;
     const fill = (v) => PrivSightPlaceholders.fillPlaceholders(v, r.placeholders);
-    return { ...action, text: fill(action.text), url: fill(action.url) };
+    return { ...action, text: fill(action.text), url: fill(action.url), option: fill(action.option) };
   }
 
   function clearReviewMemory(r) {
@@ -1176,6 +1197,11 @@
     if (r.reviewArmed || r.agentReview) {
       mode = 'once';
       reason = r.agentReview ? r.agentReviewReason : null;
+    } else if (shared.reviewAlways) {
+      // Dashboard "Always review before sending": every step, every site,
+      // fresh choices each time (forgotten after the step, like 'once')
+      warmPiiEngine();
+      mode = 'once';
     } else if (isReviewSite(url)) {
       warmPiiEngine();
       const st = await sendToTab(r.tabId, { type: 'REVIEW_STATUS' }, 1500);
@@ -1404,7 +1430,7 @@
     };
     // ui.reviewArmed stays on (the button shows it) until a page step uses it (maybeReview)
     // Review may come up on this task: start loading the name finder now
-    if (r.reviewArmed || (shared.reviewSites || []).length) warmPiiEngine();
+    if (r.reviewArmed || shared.reviewAlways || (shared.reviewSites || []).length) warmPiiEngine();
     run = r;
 
     ui.tabId = tab.id;
@@ -1710,6 +1736,8 @@
         switch (turnResponse.type) {
           case 'CLICK':
           case 'TYPE':
+          case 'SELECT_OPTION':
+          case 'SET_CHECKED':
             // Tie element actions to the capture they were decided on, so the
             // content script refuses them if the page changed meanwhile. After
             // two discards in a row, only require the same page + element (not

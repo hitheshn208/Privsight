@@ -170,7 +170,7 @@
   // sidepanel.js requires zero changes.
   // ---------------------------------------------------------------------------
 
-  const WS_URL = 'ws://172.1.58.61:8000/ws/task';
+  const WS_URL = 'ws://localhost:8000/ws/task';
 
   /** "https://www.amazon.in/orders?x=1" -> "www.amazon.in"; anything that isn't a web page -> null. */
   function hostOnly(value) {
@@ -203,6 +203,8 @@
       add_calendar_event:  'ADD_CALENDAR_EVENT',
       observe_page:        'OBSERVE',
       ask_user:            'ASK_USER',
+      select_option:       'SELECT_OPTION',
+      set_checked:         'SET_CHECKED',
       open_url:            'NAVIGATE',
       go_back:             'GO_BACK',
       read_page:           'READ_PAGE',
@@ -235,6 +237,9 @@
       // Cross-task memory entries to save (final reply only).
       remember:    Array.isArray(raw.remember) ? raw.remember : null,
       // Calendar actions: { from_date, to_date } or { title, start, end, location, details }
+      // select_option / set_checked
+      option:      action.option != null ? String(action.option) : null,
+      checked:     typeof action.checked === 'boolean' ? action.checked : null,
       calendar:    (backendType === 'check_calendar' || backendType === 'add_calendar_event') ? {
         from_date: action.from_date || null, to_date: action.to_date || null,
         title: action.title || null, start: action.start || null, end: action.end || null,
@@ -538,7 +543,12 @@
         placeholder:      el.placeholder || null,
         aria_label:       el.aria_label || null,
         disabled:         Boolean(el.disabled),
-        checked:          null,
+        // Form state: on/off, chosen option, open/closed. null = unknown or a
+        // private field (the content script never sets it for those)
+        checked:          typeof el.checked === 'boolean' ? el.checked : null,
+        options:          Array.isArray(el.options) ? el.options.slice(0, 25).map((o) => String(o).slice(0, 60)) : null,
+        selected:         el.selected != null ? String(el.selected).slice(0, 60) : null,
+        expanded:         typeof el.expanded === 'boolean' ? el.expanded : null,
         redacted:         Boolean(el.redacted),
         redaction_reason: el.redaction_reason || undefined,
       }));

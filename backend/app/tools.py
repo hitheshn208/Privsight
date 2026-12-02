@@ -34,9 +34,24 @@ TOOLS = [
     _tool("click", "Click an element by its id.", {"target_id": {"type": "integer"}}, ["target_id"]),
     _tool(
         "type_text",
-        "Replace the content of an input/textarea by id. Set submit=true to press Enter afterwards (e.g. search boxes).",
+        "Replace the content of an input, textarea or rich-text editor (richtext) by id. Set submit=true to press "
+        "Enter afterwards (e.g. search boxes). Dates as YYYY-MM-DD, times as HH:MM. Not for dropdowns: use select_option.",
         {"target_id": {"type": "integer"}, "text": {"type": "string"}, "submit": {"type": "boolean"}},
         ["target_id", "text"],
+    ),
+    _tool(
+        "select_option",
+        "Pick an option in a dropdown by its label: a native select (its options are listed as [a|b|...]) or a "
+        "custom dropdown / combobox (opened for you if it shows ▾closed).",
+        {"target_id": {"type": "integer"}, "option": {"type": "string", "description": "The option's label."}},
+        ["target_id", "option"],
+    ),
+    _tool(
+        "set_checked",
+        "Tick (true) or untick (false) a checkbox, radio button or switch. Does nothing if it is already in that "
+        "state, so it never undoes the user's choice by accident.",
+        {"target_id": {"type": "integer"}, "checked": {"type": "boolean"}},
+        ["target_id", "checked"],
     ),
     _tool(
         "scroll",

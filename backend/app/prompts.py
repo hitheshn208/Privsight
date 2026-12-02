@@ -20,6 +20,7 @@ Rules:
 - Tabs are opened and switched for you; always work in the current tab.
 - Only use ids from the current element list; ids change every turn.
 - If the site you need is not open, use open_url instead of hunting for links.
+- Forms: element lines show state: "=India [India|USA|+20]" is a dropdown's choice and options, ✓ / ☐ a ticked / unticked box, ▾closed / ▾open a custom dropdown. Use select_option for any dropdown (never type_text or clicking options one by one), set_checked for checkboxes / radios / switches (never click a box that already shows the state you want), type_text for text, dates (YYYY-MM-DD) and richtext editors. No state shown means it is private: don't change it unless the task asks.
 - To search, type_text into the search box with submit=true. If RECENT says the search did not navigate, click the search/submit button instead of typing again.
 - Only the viewport is listed: scroll to reveal more; use read_page to read text content (articles, results, prices, answers, summaries). Don't scroll more than a few times on one page, and never back and forth; read_page gives you the whole page's text at once.
 - If the last outcome was "no visible change", do not repeat the same action; try another element, scroll, read_page, or go_back.
@@ -158,17 +159,51 @@ def _clip(text: str | None, limit: int = MAX_LABEL_CHARS) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+MAX_OPTIONS = 25          # option labels kept per dropdown
+MAX_OPTIONS_SHOWN = 6     # shown in the element line ("+N" for the rest)
+
+
+def _form_state(el: dict, tag: str) -> list[str]:
+    """Compact form state for an element line: =chosen [a|b|+N], ✓ / ☐, selected, ▾open / ▾closed.
+    Missing state (null) means unknown or private: nothing is shown."""
+    parts: list[str] = []
+    options = [_clip(str(o), 60) for o in (el.get("options") or []) if str(o).strip()][:MAX_OPTIONS]
+    selected = el.get("selected")
+    if tag == "select" or options:
+        if selected:
+            parts.append(f"={_clip(str(selected), 30)}")
+        if options:
+            shown = [_clip(o, 30) for o in options[:MAX_OPTIONS_SHOWN]]
+            more = len(options) - len(shown)
+            parts.append("[" + "|".join(shown) + (f"|+{more}" if more > 0 else "") + "]")
+    elif selected in (True, "true"):
+        parts.append("selected")
+    if el.get("checked") is True:
+        parts.append("✓")
+    elif el.get("checked") is False:
+        parts.append("☐")
+    if el.get("expanded") is True:
+        parts.append("▾open")
+    elif el.get("expanded") is False:
+        parts.append("▾closed")
+    return parts
+
+
 def compact_elements(raw_elements: list[dict]) -> list[dict]:
     """Turn extension elements into compact prompt lines.
 
-    Returns [{id, body, labeled}] where `body` is the line without the id --
-    ids are re-numbered by the extension each capture, so page signatures
-    and loop detection work on bodies."""
+    Returns [{id, body, labeled, options?}] where `body` is the line without
+    the id -- ids are re-numbered by the extension each capture, so page
+    signatures and loop detection work on bodies. Form state is part of the
+    body, so ticking a box or choosing an option counts as a visible change."""
     out = []
     for el in raw_elements[: MAX_ELEMENTS * 2]:
         tag = (el.get("tag") or "div").lower()
         input_type = el.get("input_type")
-        head = f"{tag}[{input_type}]" if tag == "input" and input_type and input_type != "text" else tag
+        if input_type == "richtext":
+            head = "richtext"
+        else:
+            head = f"{tag}[{input_type}]" if tag == "input" and input_type and input_type != "text" else tag
         role = el.get("role")
         if role and role != _IMPLICIT_ROLES.get(tag) and role not in (input_type, "textbox"):
             head += f" role={role}"
@@ -187,11 +222,16 @@ def compact_elements(raw_elements: list[dict]) -> list[dict]:
             parts.append(f'ph="{placeholder}"')
         if not label and not placeholder and el.get("name"):
             parts.append(f"name={_clip(el['name'], 30)}")
+        parts.extend(_form_state(el, tag))
         if el.get("disabled"):
             parts.append("disabled")
 
         labeled = bool(label or placeholder or el.get("name") or el.get("redacted"))
-        out.append({"id": int(el["mark_id"]), "body": " ".join(parts), "labeled": labeled})
+        item = {"id": int(el["mark_id"]), "body": " ".join(parts), "labeled": labeled}
+        options = [_clip(str(o), 60) for o in (el.get("options") or []) if str(o).strip()][:MAX_OPTIONS]
+        if options:
+            item["options"] = options   # full list (capped), for select_option validation
+        out.append(item)
     return out
 
 

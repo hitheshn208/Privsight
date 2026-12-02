@@ -42,7 +42,9 @@ The backend works out what changed on its own; `changed_since_last_step` is acce
 | action.type | fields | extension does |
 |---|---|---|
 | `click` | `target_id` | click element |
-| `type_text` | `target_id`, `text`, `submit?` | set value; press Enter if `submit` |
+| `type_text` | `target_id`, `text`, `submit?` | set value (inputs, textareas, rich-text editors; a `<select>` picks the matching option); press Enter if `submit` |
+| `select_option` | `target_id`, `option` | pick a dropdown option by label (native select, or a custom combobox: opened first if closed) |
+| `set_checked` | `target_id`, `checked` | tick / untick a checkbox, radio or switch; nothing happens if it's already in that state |
 | `scroll` | `direction` (`up`/`down`) | scroll one viewport |
 | `open_url` | `url` | navigate current tab |
 | `new_tab` | `url`, `tab` | open `url` in a new tab labelled `tab`, continue there (multi-tab tasks) |
@@ -74,6 +76,19 @@ The first message can carry **only the prompt** and the bare host of the current
 - or a first action that needs no page: `open_url` (the plan starts on another site) or `new_tab` (multi-tab plan).
 
 The extension doesn't touch the page until the plan is back: no lock, no scan, no element numbers. A plan that just answers in the chat (`task_complete`, e.g. a greeting) never causes a page capture at all. A `start` **with** a `snapshot` still works as before: planner and actor in one turn.
+
+## Form state in element snapshots
+
+Besides `tag`, `role`, `input_type` (`"richtext"` for contenteditable editors) and the label, elements may carry form state. Typed values (`value`) are never sent.
+
+| field | meaning |
+|---|---|
+| `options` | native `<select>`: up to 25 option labels (redacted like all page text) |
+| `selected` | select: the chosen option's label; option / tab: `"true"` when selected |
+| `checked` | checkbox / radio / switch: `true` / `false` |
+| `expanded` | combobox / menu / `<summary>`: `true` (open) / `false` (closed) |
+
+All four are `null` for private fields (labels such as gender, health, ID, payment, account, password; `autocomplete` `cc-*` / `sex` / `bday*`) and for redacted elements. The model sees them compactly, e.g. `select "Country" =USA [India|USA|+1]`, `input[checkbox] "Subscribe" ✓`, `div role=combobox "Size" ▾closed`.
 
 ## Page changes while the agent is deciding
 
