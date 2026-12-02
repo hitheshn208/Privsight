@@ -73,7 +73,7 @@ The first message can carry **only the prompt** and the bare host of the current
 - `observe_page`: send the page now, as a normal `step` with a `snapshot`. The actor starts from there;
 - or a first action that needs no page: `open_url` (the plan starts on another site) or `new_tab` (multi-tab plan).
 
-The extension captures and redacts the page while the planner works, so the page costs no extra wait. A `start` **with** a `snapshot` still works as before: planner and actor in one turn.
+The extension doesn't touch the page until the plan is back: no lock, no scan, no element numbers. A plan that just answers in the chat (`task_complete`, e.g. a greeting) never causes a page capture at all. A `start` **with** a `snapshot` still works as before: planner and actor in one turn.
 
 ## Page changes while the agent is deciding
 

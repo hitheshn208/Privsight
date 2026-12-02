@@ -41,54 +41,107 @@
   ];
 
   // ── Island UI state ─────────────────────────────────────────
-  // phase: 'idle' | 'working' | 'ask' | 'done'
-  // shown: the island is on (every tab, like the old side panel) until the user hides it
+  // phase: 'idle' | 'thinking' | 'working' | 'ask' | 'review' | 'done'
+  //   thinking = a task started but no browser work yet (chat stays open)
+  // shown: the island is on in this session's tabs until the user hides it
   // plan: the backend's live todo list; pendingUpdate: a typed goal change is on its way
   // review: the review panel while phase === 'review' (masked labels only, never values)
-  // Each Chrome window has its own panel and chat (windowId -> state). `ui` is the
-  // state being worked on: the window of the running task while one runs, else the
-  // window that last talked to the runner. Only one task runs at a time.
-  const newWindowState = (windowId) => ({
-    windowId: windowId == null ? null : windowId,
+  //
+  // Sessions: one per Chrome tab group (background/session-scope.js). Every tab
+  // in the group shares the chat, plan and review state; tabs outside any
+  // PrivSight group show no island. Tabs that can't be grouped (pinned, popup
+  // windows) get a session of their own ("t:<tabId>"). `ui` is the session
+  // being worked on: the running task's, else the one last used. Only one task
+  // runs at a time.
+  const Scope = global.PrivSightScope;
+  const newSessionState = (scope, windowId) => ({
+    scope: scope || null, groupId: Scope.groupOf(scope), windowId: windowId == null ? null : windowId,
     shown: false, tabId: null, phase: 'idle', messages: [], ask: null, status: '', plan: null, pendingUpdate: false,
     review: null, reviewArmed: false,
   });
-  const windowStates = new Map();
-  let ui = newWindowState(null);
-  // Settings shared by every window
+  const sessions = new Map();   // scope -> state
+  let ui = newSessionState(null);
+  // Settings shared by every session
   const shared = { memory: null, reviewSites: [] };
+  // What a tab outside every session is told (it shows nothing)
+  const EMPTY = newSessionState(null);
 
-  function stateFor(windowId) {
-    if (windowId == null) return ui;
-    let st = windowStates.get(windowId);
+  /** The session a tab belongs to, or null (a tab outside every PrivSight group). */
+  function sessionOf(tab) {
+    const scope = Scope.scopeOf(tab);
+    return scope ? sessions.get(scope) || null : null;
+  }
+
+  function addSession(scope, windowId) {
+    let st = sessions.get(scope);
     if (!st) {
-      // The first window to appear adopts a state that had no window yet
-      if (ui.windowId == null && !windowStates.size) { st = ui; st.windowId = windowId; }
-      else st = newWindowState(windowId);
-      windowStates.set(windowId, st);
+      // The very first session adopts the initial state (so nothing is lost)
+      if (ui.scope == null && !sessions.size) Object.assign(ui, { scope, groupId: Scope.groupOf(scope), windowId });
+      st = ui.scope === scope ? ui : newSessionState(scope, windowId);
+      sessions.set(scope, st);
     }
     return st;
   }
 
-  chrome.windows?.onRemoved?.addListener((windowId) => {
-    const st = windowStates.get(windowId);
-    if (st && st !== ui) { windowStates.delete(windowId); persist(); }
-  });
+  /** Group closed (or the single tab of a "t:" session): its task stops, its state goes. */
+  function endSession(scope) {
+    const st = sessions.get(scope);
+    if (!st) return;
+    if (run && st === ui) stopAgent().catch(() => {});
+    sessions.delete(scope);
+    if (st === ui && !run) ui = sessions.values().next().value || newSessionState(null);
+    persist();
+  }
+
+  chrome.tabGroups?.onRemoved?.addListener((group) => uiReady.then(() => endSession(`g:${group.id}`)));
+  chrome.tabs.onRemoved.addListener((tabId) => uiReady.then(() => endSession(`t:${tabId}`)));
+
+  /** Opening PrivSight in a tab: its group's session, or a new "PrivSight" group around it. */
+  async function sessionForOpening(tab) {
+    const existing = sessionOf(tab);
+    if (existing) return existing;
+    // In a group of the user's own: that group becomes the session (not renamed, not moved)
+    if (Scope.inGroup(tab)) return addSession(Scope.scopeOf(tab), tab.windowId);
+    let win = null;
+    try { win = await chrome.windows.get(tab.windowId); } catch (_) {}
+    if (chrome.tabs.group && Scope.groupable(tab, win?.type)) {
+      try {
+        const groupId = await chrome.tabs.group({ tabIds: [tab.id] });
+        await chrome.tabGroups?.update(groupId, { title: 'PrivSight', color: 'purple', collapsed: false });
+        return addSession(`g:${groupId}`, tab.windowId);
+      } catch (err) {
+        console.warn('[PrivSight Runner] Could not create a tab group, using this tab only:', err?.message || err);
+      }
+    }
+    return addSession(`t:${tab.id}`, tab.windowId);
+  }
   let run = null;        // the active task, see startAgent()
   let keepAlive = null;
 
   const uiReady = chrome.storage.session.get(ISLAND_KEY)
-    .then((stored) => {
+    .then(async (stored) => {
       const saved = stored && stored[ISLAND_KEY];
-      // v2: { windows: [state, ...], current } (older single-window states are dropped)
-      if (saved && Array.isArray(saved.windows)) {
-        saved.windows.forEach((st) => {
-          if (st && st.windowId != null) windowStates.set(st.windowId, { ...newWindowState(st.windowId), ...st });
+      // v3: { sessions: [state, ...], current } (older per-window states are dropped)
+      if (saved && Array.isArray(saved.sessions)) {
+        saved.sessions.forEach((st) => {
+          if (st && st.scope) sessions.set(st.scope, { ...newSessionState(st.scope, st.windowId), ...st });
         });
-        ui = windowStates.get(saved.current) || windowStates.values().next().value || ui;
+        ui = sessions.get(saved.current) || sessions.values().next().value || ui;
       }
-      for (const st of windowStates.values()) {
-        if (!run && (st.phase === 'working' || st.phase === 'ask')) {
+      // Groups closed while the worker slept: forget their sessions
+      for (const st of [...sessions.values()]) {
+        const groupId = Scope.groupOf(st.scope);
+        const tabId = Scope.tabOf(st.scope);
+        const alive = groupId != null
+          ? await chrome.tabGroups.get(groupId).then(() => true, () => false)
+          : tabId != null ? await chrome.tabs.get(tabId).then(() => true, () => false) : false;
+        if (!alive) {
+          sessions.delete(st.scope);
+          if (st === ui) ui = sessions.values().next().value || newSessionState(null);
+        }
+      }
+      for (const st of sessions.values()) {
+        if (!run && (st.phase === 'working' || st.phase === 'thinking' || st.phase === 'ask')) {
           // The worker restarted in the middle of a task, so that task is gone.
           const tabId = st.tabId;
           st.phase = 'done';
@@ -108,7 +161,7 @@
       phase: st.phase, messages: st.messages, ask: st.ask, status: st.status, stats: st.stats || null,
       plan: st.plan || null, pendingUpdate: Boolean(st.pendingUpdate), memory: shared.memory || null,
       review: st.phase === 'review' ? st.review : null, reviewArmed: Boolean(st.reviewArmed), reviewSites: shared.reviewSites || [],
-      // a task is running in a different window (this window's panel can't start one)
+      // a task is running in another session (this one can't start one)
       busyElsewhere: Boolean(run) && st !== ui,
     };
   }
@@ -119,8 +172,7 @@
   }
 
   function persist() {
-    const windows = [...windowStates.values()];
-    chrome.storage.session.set({ [ISLAND_KEY]: { windows, current: ui.windowId } }).catch(() => {});
+    chrome.storage.session.set({ [ISLAND_KEY]: { sessions: [...sessions.values()], current: ui.scope } }).catch(() => {});
   }
 
   /** Sends to a tab's content scripts; resolves the reply, or null on error / timeout. */
@@ -140,22 +192,28 @@
     });
   }
 
-  /** Saves the UI state and pushes it to every open tab (tabs without the island ignore it). */
-  /** Saves the state and pushes one window's panel state to that window's tabs only. */
-  function publish(st = ui) {
-    persist();
-    const message = { type: 'ISLAND_STATE', visible: isVisible(st), state: snapshot(st) };
-    const query = { url: ['http://*/*', 'https://*/*', 'file:///*'] };
-    if (st.windowId != null) query.windowId = st.windowId;
-    chrome.tabs.query(query, (tabs) => {
-      if (chrome.runtime.lastError || !tabs) return;
-      tabs.forEach((tab) => sendToTab(tab.id, message));
-    });
+  /** The tabs of a session: its group's tabs, or its single tab. */
+  async function sessionTabs(st) {
+    const groupId = Scope.groupOf(st.scope);
+    const tabId = Scope.tabOf(st.scope);
+    try {
+      if (groupId != null) return await chrome.tabs.query({ groupId });
+      if (tabId != null) return [await chrome.tabs.get(tabId)];
+    } catch (_) {}
+    return [];
   }
 
-  /** Shared settings changed (memory, review sites): refresh every window's panel. */
+  /** Saves the state and pushes one session's panel state to that session's tabs only. */
+  function publish(st = ui) {
+    persist();
+    if (!st.scope) return;
+    const message = { type: 'ISLAND_STATE', visible: isVisible(st), state: snapshot(st) };
+    sessionTabs(st).then((tabs) => tabs.forEach((tab) => sendToTab(tab.id, message)));
+  }
+
+  /** Shared settings changed (memory, review sites): refresh every session's panel. */
   function publishAll() {
-    const all = new Set([ui, ...windowStates.values()]);
+    const all = new Set([ui, ...sessions.values()]);
     all.forEach((st) => publish(st));
   }
 
@@ -191,40 +249,49 @@
   }
 
   // ── Showing / hiding the island ─────────────────────────────
-  /** Extension icon: turns the island on / off for every tab (it stays on while a task runs). */
+  /**
+   * Extension icon: opens PrivSight in this tab's session (a new "PrivSight" tab
+   * group around the tab if it has none), or hides it there. The island of the
+   * session running a task stays on.
+   */
   async function toggleIsland(tab) {
     await uiReady;
-    const st = stateFor(tab?.windowId);
-    if (st !== ui) {
-      // Another window: its own panel, on or off; a running task elsewhere is not touched
-      if (!run) ui = st;
-      else {
-        st.shown = !st.shown;
-        if (st.shown) await ensureIsland(tab);
-        publish(st);
-        if (st.shown && tab?.id) sendToTab(tab.id, { type: 'ISLAND_FOCUS' });
-        return;
-      }
-    }
-    if (ui.shown && !run) {
-      ui.shown = false;
-      publish();
+    if (!tab?.id) return;
+    const known = sessionOf(tab);
+    const st = known || await sessionForOpening(tab);
+    if (!run) ui = st;
+    if (known && st.shown && !(run && st === ui)) {
+      st.shown = false;
+      publish(st);
       return;
     }
-    ui.shown = true;
+    st.shown = true;
     await ensureIsland(tab);
-    publish();
-    if (tab?.id) sendToTab(tab.id, { type: 'ISLAND_FOCUS' });
+    publish(st);
+    sendToTab(tab.id, { type: 'ISLAND_FOCUS' });
   }
 
-  // Switching to a tab that was open before the extension loaded: add the island there too
+  // Switching to a tab of a session (e.g. one open before the extension loaded): add the island
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     uiReady.then(async () => {
       const tab = await tabGet(tabId);
-      const st = stateFor(tab?.windowId);
-      if (!isVisible(st)) return;
+      const st = tab && sessionOf(tab);
+      if (!st || !isVisible(st)) return;
       if (await ensureIsland(tab)) {
         sendToTab(tabId, { type: 'ISLAND_STATE', visible: true, state: snapshot(st) });
+      }
+    });
+  });
+
+  // A tab dragged into a session's group joins it; dragged out, its island goes
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (!('groupId' in changeInfo)) return;
+    uiReady.then(async () => {
+      const st = sessionOf(tab);
+      if (st && isVisible(st)) {
+        if (await ensureIsland(tab)) sendToTab(tabId, { type: 'ISLAND_STATE', visible: true, state: snapshot(st) });
+      } else {
+        sendToTab(tabId, { type: 'ISLAND_STATE', visible: false, state: snapshot(EMPTY) });
       }
     });
   });
@@ -239,9 +306,15 @@
     const ownPage = typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
 
     uiReady.then(async () => {
-      const st = ownPage || !tab ? ui : stateFor(tab.windowId);
-      if (!run && st !== ui) ui = st;   // idle: this window becomes the one being worked on
-      const elsewhere = st !== ui;      // a task is running in another window
+      const st = ownPage || !tab ? ui : sessionOf(tab);
+      if (!st) {
+        // A tab outside every PrivSight group: no island here
+        if (type === 'ISLAND_HELLO') sendResponse({ ok: true, visible: false, state: snapshot(EMPTY) });
+        else sendResponse({ ok: false, noSession: true });
+        return;
+      }
+      if (!run && st !== ui) ui = st;   // idle: this session becomes the one being worked on
+      const elsewhere = st !== ui;      // a task is running in another session
       if (elsewhere) {
         switch (type) {
           case 'ISLAND_HELLO':
@@ -252,7 +325,7 @@
             const text = String(message.prompt || '').trim();
             if (text) {
               st.messages = [...st.messages, { role: 'user', text, kind: null, ts: Date.now() },
-                { role: 'agent', text: 'PrivSight is busy with a task in another window. Wait for it to finish, or stop it there, then try again.', kind: 'stopped', ts: Date.now() }].slice(-MAX_MESSAGES);
+                { role: 'agent', text: 'PrivSight is busy with a task in another PrivSight group. Wait for it to finish, or stop it there, then try again.', kind: 'stopped', ts: Date.now() }].slice(-MAX_MESSAGES);
               publish(st);
             }
             sendResponse({ ok: true });
@@ -779,15 +852,15 @@
     const newTab = await chrome.tabs.create({ url: targetUrl, active: true });
     if (!newTab?.id) throw new Error('Failed to create new browser tab.');
 
-    // The agent continues in the new tab (the island is on every tab already)
+    // The agent continues in the new tab, inside the session's tab group
     r.tabId = newTab.id;
     ui.tabId = newTab.id;
     if (action?.tab) {
       // Multi-tab task: remember which label this tab carries
       r.tabs[action.tab] = newTab.id;
       r.activeTab = action.tab;
-      groupAgentTabs(r);
     }
+    await groupAgentTabs(r, newTab.id);
     publish();
 
     await waitForTabReady(newTab.id);
@@ -797,14 +870,17 @@
     return { ok: true, navigated: true, tabId: newTab.id, actionType: 'NEW_TAB' };
   }
 
-  /** Multi-tab tasks: keep the agent's tabs together in one "PrivSight" group. */
-  async function groupAgentTabs(r) {
+  /** Tabs the agent opens join the session's group (so they share its island and chat). */
+  async function groupAgentTabs(r, tabId) {
     try {
-      const ids = [r.startTabId, ...Object.values(r.tabs)].filter((id) => id != null);
-      const groupId = await chrome.tabs.group(r.groupId != null ? { groupId: r.groupId, tabIds: ids } : { tabIds: ids });
-      if (r.groupId == null && chrome.tabGroups) {
-        await chrome.tabGroups.update(groupId, { title: 'PrivSight', color: 'purple', collapsed: false });
+      if (r.groupId != null) {
+        await chrome.tabs.group({ groupId: r.groupId, tabIds: [tabId] });
+        return;
       }
+      // Session without a group (pinned / popup tab): group the agent's tabs now
+      const ids = [...new Set([r.startTabId, ...Object.values(r.tabs), tabId].filter((id) => id != null))];
+      const groupId = await chrome.tabs.group({ tabIds: ids });
+      if (chrome.tabGroups) await chrome.tabGroups.update(groupId, { title: 'PrivSight', color: 'purple', collapsed: false });
       r.groupId = groupId;
     } catch (err) {
       console.warn('[PrivSight Runner] Could not group agent tabs:', err?.message || err);
@@ -1259,7 +1335,9 @@
     AgentBackendClient.resetRequestTimer();
     // tabs: label -> tabId for multi-tab tasks; activeTab is reported with each capture
     const r = {
-      sessionId, tabId: tab.id, startTabId: tab.id, startUrl: tab.url, tabs: {}, activeTab: null, groupId: null, aborted: false, userResumeResolver: null,
+      sessionId, tabId: tab.id, startTabId: tab.id, startUrl: tab.url, tabs: {}, activeTab: null,
+      groupId: ui.groupId != null ? ui.groupId : null,   // the session's tab group: new tabs open into it
+      aborted: false, userResumeResolver: null,
       // Review mode: token -> real value, memory only (never stored, never sent)
       placeholders: new Map(), reviewArmed: reviewArmedNext, agentReview: false, agentReviewReason: null,
       reviewOutcome: null, reviewResolver: null, reviewAskResolver: null,
@@ -1275,9 +1353,11 @@
 
     ui.tabId = tab.id;
     ui.shown = true;
-    ui.phase = 'working';
+    // 'thinking': the chat stays open while the task is planned; runAgentLoop
+    // switches to 'working' (robot bubble + page lock) only when browser work starts
+    ui.phase = 'thinking';
     ui.ask = null;
-    ui.status = 'Connecting';
+    ui.status = 'Thinking';
     ui.stats = { found: 0, recognized: 0, removed: 0 };
     ui.plan = null;
     ui.pendingUpdate = false;
@@ -1285,14 +1365,14 @@
 
     startKeepAlive();
     try {
-      await lockPage(r);
+      // The page is locked by runAgentLoop, only once real browser work starts
       await runAgentLoop(r, prompt, domain, backendTask);
     } finally {
       if (run === r) run = null;
       // A stopped task can finish after a newer one started: leave that one alone
       if (!run) {
         stopKeepAlive();
-        if (ui.phase === 'working' || ui.phase === 'ask') ui.phase = 'done';
+        if (ui.phase === 'working' || ui.phase === 'thinking' || ui.phase === 'ask') ui.phase = 'done';
         ui.ask = null;
         ui.status = '';
         publish();
@@ -1350,18 +1430,43 @@
     const onExchange = (ex) => recordExchange(ex, r.sessionId, trace, counters, traceStore);
     AgentBackendClient.onExchange = onExchange;
 
+    let stopLoop = false;
     try {
-      await lockPage(r);
       applySessionMessage({ type: 'SESSION_START', sessionId: r.sessionId, tabId: r.tabId, taskGoal, domain });
 
-      // ── Planning call: the prompt (+ the bare domain) only, no page. The
-      // first page capture below runs while the planner thinks; that page is
-      // sent only once the plan is back and asks for it (observe_page), and
-      // never if the plan first opens another site.
-      let planPromise = startPlanning(r, taskGoal, backendTask);
-      planPromise.catch(() => {});   // awaited below; avoid an unhandled-rejection warning meanwhile
+      // ── Planning call: the prompt (+ the bare domain) only. Nothing on the
+      // page is touched yet: no lock, no scan, no element numbers. The page is
+      // captured only once the plan needs it (observe_page), and never if the
+      // plan first opens another site or simply answers in the chat.
+      setStatus('Thinking');
+      const first = applyTurnResponse(await startPlanning(r, taskGoal, backendTask));
+      if (!r.aborted) {
+        if (first.is_complete || first.type === 'DONE') {
+          // Answered in the chat (a greeting, "what can you do?"): no browser work
+          isComplete = true;
+          endStatus = 'completed';
+          addMessage('agent', first.text || first.summary || 'Done.', 'answer');
+          if (memoryStore && first.remember) {
+            memoryStore.add(first.remember, r.startUrl).then(refreshMemoryUi).catch(() => {});
+          }
+        } else if (first.is_failed) {
+          stopLoop = true;
+          endStatus = 'failed';
+          addMessage('agent', first.text || first.summary || 'The agent could not plan this task.', 'error');
+        } else {
+          // Browser work starts: the chat shrinks to the robot and the agent's tab is locked
+          ui.phase = 'working';
+          publish();
+          await lockPage(r);
+          stepCount = 1;
+          if (first.type === 'NAVIGATE') await executeNavigateAction(r, withRealValues(r, first));
+          else if (first.type === 'NEW_TAB') await executeNewTabAction(r, first);
+          else if (first.type === 'SWITCH_TAB') await executeSwitchTabAction(r, first);
+          // OBSERVE (or anything else): the loop's first step captures and sends the page
+        }
+      }
 
-      while (!isComplete && !r.aborted) {
+      while (!isComplete && !stopLoop && !r.aborted) {
         if (turnCount >= MAX_SAFETY_TURNS) {
           addMessage('agent', `Safety limit reached (${MAX_SAFETY_TURNS} steps). Stopping automation to protect your session.`, 'error');
           endStatus = 'limit';
@@ -1369,13 +1474,13 @@
         }
 
         // ── STEP A: capture sanitized DOM + redacted screenshot ──
-        setStatus(planPromise ? 'Planning the task' : `Step ${stepCount + 1}: scanning the page`);
+        setStatus(`Step ${stepCount + 1}: scanning the page`);
         const stepT0 = performance.now();
         const timing = {};
         // Opt-in review: the user picks what the AI may see on this step
         const stepReview = await maybeReview(r);
         if (r.aborted) break;
-        setStatus(planPromise ? 'Planning the task' : `Step ${stepCount + 1}: scanning the page`);
+        setStatus(`Step ${stepCount + 1}: scanning the page`);
         const capturedState = takePlaceholders(r, await captureTabState(r, 2, stepReview.review));
         timing.captureMs = Math.round(performance.now() - stepT0);
         if (r.aborted) break;
@@ -1493,23 +1598,7 @@
         discardedReason = null;
 
         const agentT0 = performance.now();
-        let turnResponse;
-        if (planPromise) {
-          // First turn: wait for the plan (made from the prompt only)
-          setStatus('Planning the task');
-          turnResponse = applyTurnResponse(await planPromise);
-          planPromise = null;
-          if (r.aborted) break;
-          if (turnResponse.type === 'OBSERVE' && !turnResponse.is_complete && !turnResponse.is_failed) {
-            // The plan is ready: now send the page captured meanwhile
-            stepCount = Math.max(stepCount, 1);
-            turnPayload.step = stepCount;
-            setStatus(`Step ${stepCount}: thinking`);
-            turnResponse = applyTurnResponse(await AgentBackendClient.postTurn(turnPayload));
-          }
-        } else {
-          turnResponse = applyTurnResponse(await AgentBackendClient.postTurn(turnPayload));
-        }
+        let turnResponse = applyTurnResponse(await AgentBackendClient.postTurn(turnPayload));
         if (r.aborted) break;
 
         // Screenshots and page text are sent only on request, against the same

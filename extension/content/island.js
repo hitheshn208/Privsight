@@ -182,10 +182,14 @@
         transition: opacity .18s ease, transform .18s ease; }
       .bubble:hover .goal-btn, .goal-btn:focus-visible { opacity: 1; transform: scale(1); }
       .goal-btn:hover { background: #6366f1; border-color: #6366f1; }
-      .b-prog { position: absolute; left: 50%; bottom: -24px; transform: translateX(-50%); padding: 2px 8px; border-radius: 999px;
-        font: 700 11px/16px system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; white-space: nowrap;
-        background: rgba(12,13,22,.92); border: 1px solid rgba(255,255,255,.18); pointer-events: none; }
-      .b-prog:empty { display: none; }
+      /* A playful "thinking" word above the working robot (THINKING_WORDS) */
+      .b-word { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); padding: 3px 10px; border-radius: 999px;
+        font: 650 11.5px/16px system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; white-space: nowrap; letter-spacing: .01em;
+        background: rgba(12,13,22,.92); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 6px 14px -6px rgba(0,0,0,.5);
+        pointer-events: none; }
+      .b-word:empty { display: none; }
+      .b-word.swap { animation: wordIn .42s cubic-bezier(.3,1.3,.5,1); }
+      @keyframes wordIn { from { opacity: 0; transform: translate(-50%, 5px) scale(.96); } to { opacity: 1; transform: translate(-50%, 0); } }
 
       /* Pill: type a task */
       .pill { width: var(--pill-w, ${PILL_W}px); display: flex; align-items: center; gap: 8px; padding: 9px 9px 9px 10px; }
@@ -517,7 +521,7 @@
       .d-mem .m-empty { font-size: 12px; color: var(--muted); }
 
       @media (prefers-reduced-motion: reduce) {
-        .bubble .gaze, .bubble .float, .bubble .ground, .eye, .island.is-working .look .gaze { animation: none !important; }
+        .bubble .gaze, .bubble .float, .bubble .ground, .eye, .island.is-working .look .gaze, .b-word.swap { animation: none !important; }
         .island, .layer { transition-duration: .01s !important; }
       }
     </style>
@@ -528,7 +532,7 @@
         <div class="float">${robot('lg')}</div>
         <button class="stop" type="button" title="Stop task" aria-label="Stop task">${ICONS.stop}</button>
         <button class="goal-btn" type="button" title="Change the goal" aria-label="Change the goal">${ICONS.edit}</button>
-        <span class="b-prog"></span>
+        <span class="b-word" aria-hidden="true"></span>
       </div>
 
       <div class="layer pill">
@@ -654,7 +658,7 @@
     cardClose: $('.card .close'),
     stop: $('.stop'),
     goalBtn: $('.goal-btn'),
-    prog: $('.b-prog'),
+    word: $('.b-word'),
   };
 
   // ── Messaging with the background runner ────────────────────
@@ -714,10 +718,48 @@
   // ── Rendering ───────────────────────────────────────────────
   // Side panel whenever it is shown; while the agent works it shrinks to the
   // robot (unless the user opened the panel from the robot to watch / steer).
+  // 'thinking' = a task started but no browser work yet (planning, or a chat
+  // reply such as "Hii"): the chat stays open. Only real browser work
+  // ('working') shrinks the island to the floating robot.
   function modeFor(s) {
     if (s.phase !== 'working') docked = false;
     if (s.phase === 'working' && !docked) return 'bubble';
     return 'dock';
+  }
+
+  // ── "Thinking" words above the working robot ────────────────
+  const THINKING_WORDS = [
+    'Pondering', 'Clustering', 'Mulling', 'Scheming', 'Brewing', 'Untangling', 'Deciphering', 'Sleuthing',
+    'Noodling', 'Percolating', 'Orchestrating', 'Calibrating', 'Synthesizing', 'Hatching', 'Conjuring',
+    'Tinkering', 'Wrangling', 'Simmering', 'Distilling', 'Ruminating', 'Charting', 'Weaving', 'Crunching',
+    'Scouting', 'Masking',
+  ];
+  const REDUCED_MOTION = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  const WORD_MS = REDUCED_MOTION ? 6000 : 2400;
+  let wordTimer = 0;
+  let lastWord = '';
+
+  function nextWord() {
+    let word;
+    do word = THINKING_WORDS[Math.floor(Math.random() * THINKING_WORDS.length)];
+    while (word === lastWord && THINKING_WORDS.length > 1);
+    lastWord = word;
+    ui.word.textContent = `${word}…`;
+    ui.word.classList.remove('swap');
+    void ui.word.offsetWidth;   // restart the fade-in
+    ui.word.classList.add('swap');
+  }
+
+  function startWords() {
+    if (wordTimer) return;
+    nextWord();
+    wordTimer = setInterval(nextWord, WORD_MS);
+  }
+
+  function stopWords() {
+    clearInterval(wordTimer);
+    wordTimer = 0;
+    ui.word.textContent = '';
   }
 
   function render() {
@@ -739,9 +781,10 @@
     if (state.phase === 'working') scheduleRedact(); else stopRedact();
     if (appearing) requestAnimationFrame(() => requestAnimationFrame(() => island.classList.remove('no-anim')));
 
+    if (mode === 'bubble') startWords(); else stopWords();
     if (mode === 'bubble') {
+      // Progress stays available on hover and to screen readers
       const prog = planProgress(state.plan);
-      ui.prog.textContent = prog ? `${prog.done}/${prog.total}` : '';
       const label = [prog?.current ? `${prog.done}/${prog.total} · ${prog.current}` : '', state.status].filter(Boolean).join(' — ');
       layers.bubble.setAttribute('aria-label', `PrivSight is working${label ? `: ${label}` : ''}`);
       layers.bubble.title = label || 'PrivSight is working';
@@ -858,11 +901,14 @@
   function renderDock() {
     const { phase } = state;
     const asking = phase === 'ask' && state.ask;
-    const working = phase === 'working';
+    const thinking = phase === 'thinking';
+    // "busy" covers both: a task is running (working row, Stop, goal-change box)
+    const working = phase === 'working' || thinking;
     const last = state.messages[state.messages.length - 1];
     const failed = phase === 'done' && last?.kind === 'error';
 
-    const [cls, label] = working ? ['working', 'Working']
+    const [cls, label] = thinking ? ['working', 'Thinking']
+      : working ? ['working', 'Working']
       : asking ? ['ask', 'Needs your input']
         : failed ? ['error', 'Something went wrong']
           : phase === 'done' ? ['', 'Done'] : ['', 'Ready'];
@@ -889,7 +935,7 @@
 
     dk.working.hidden = !working;
     const prog = planProgress(state.plan);
-    const statusText = state.status || 'Working on this page…';
+    const statusText = thinking ? 'Thinking…' : state.status || 'Working on this page…';
     dk.workingText.textContent = prog ? `Step ${Math.min(prog.done + 1, prog.total)} of ${prog.total} · ${statusText}` : statusText;
     dk.workingText.title = prog && prog.current ? prog.current : '';
     // While working, the box stays open: a message changes the running task's goal
@@ -897,7 +943,7 @@
     dk.compose.hidden = Boolean(asking) && !typing;
     dk.input.placeholder = typing ? 'Type your answer…' : working ? 'Change or refine the goal…' : DOCK_PLACEHOLDER;
     dk.newBtn.hidden = working || Boolean(asking);
-    $('.float-btn').hidden = !working;
+    $('.float-btn').hidden = phase !== 'working';   // nothing to shrink to while only thinking
 
     renderReview();
   }
@@ -1047,7 +1093,7 @@
       send({ type: 'ISLAND_SUBMIT', prompt });
       return;
     }
-    if (state.phase === 'working') {
+    if (state.phase === 'working' || state.phase === 'thinking') {
       // Change the running task's goal; the runner re-plans on the next step
       draft = '';
       saveDraft(true);
@@ -1058,8 +1104,9 @@
     }
     draft = '';
     saveDraft(true);
-    // Shrink straight away; the runner's state update follows
-    state = { ...state, phase: 'working', messages: [...state.messages, { role: 'user', text: prompt }] };
+    // Stay open while PrivSight thinks; it shrinks to the robot only once
+    // browser work starts (a chat reply like "Hii" is answered right here)
+    state = { ...state, phase: 'thinking', messages: [...state.messages, { role: 'user', text: prompt }] };
     render();
     send({ type: 'ISLAND_SUBMIT', prompt });
   }

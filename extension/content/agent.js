@@ -1052,7 +1052,9 @@
           });
         });
       } catch (tabCaptureErr) {
-        console.warn('[PrivSight] Inbuilt captureVisibleTab failed, falling back to html2canvas:', tabCaptureErr);
+        // tab_not_visible: the user is looking at another tab; render this page itself instead
+        (/tab_not_visible/.test(String(tabCaptureErr?.message)) ? console.debug : console.warn)(
+          '[PrivSight] Inbuilt captureVisibleTab unavailable, using html2canvas:', tabCaptureErr?.message || tabCaptureErr);
         if (typeof html2canvas !== 'undefined') {
           const canvas = await html2canvas(document.body, {
             x: window.scrollX,
