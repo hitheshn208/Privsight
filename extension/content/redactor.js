@@ -250,7 +250,7 @@
   function rep(kind, value) {
     if (activeReview) {
       const v = String(value == null ? "" : value);
-      const t = v.trim();
+      const t = v.replace(/\s+/g, " ").trim();   // a value split over lines is the same value
       if (!LOCKED_KINDS.has(kind) && activeReview.allow && (activeReview.allow.has(t) || activeReview.allow.has(t.toLowerCase()))) return v;
       if (activeReview.token) return activeReview.token(kind, v);
     }

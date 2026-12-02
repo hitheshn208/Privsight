@@ -199,12 +199,9 @@
       if (!item.custom) continue;
       for (const node of nodes) {
         const text = node.nodeValue || '';
-        let from = 0;
-        let at;
-        while ((at = text.indexOf(item.value, from)) !== -1) {
-          addRange(item, node, at, at + item.value.length);
-          from = at + item.value.length;
-        }
+        const re = customMatcher(item.value);
+        let m;
+        while ((m = re.exec(text))) addRange(item, node, m.index, m.index + m[0].length);
       }
     }
     // Groups whose every occurrence disappeared
@@ -212,6 +209,12 @@
       if (item.kind === 'text' && !item.targets.length && !item.custom) items.delete(id);
     }
     return true;
+  }
+
+  /** Where a custom value shows up again on the page: same rules as the redactor (whole words, any spacing). */
+  function customMatcher(value) {
+    const body = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}])`, 'gu');
   }
 
   /** The name finder wasn't ready: scan all visible text again shortly. */
@@ -489,7 +492,8 @@
     timers.sel = setTimeout(() => {
       const sel = window.getSelection();
       const text = sel && !sel.isCollapsed ? sel.toString().trim() : '';
-      if (!text || text.length < 2 || text.length > 200 || isOwnUi(sel.anchorNode) || !sel.rangeCount) {
+      // Offered only for selections that can really be masked when sending
+      if (!text || text.length > 200 || isOwnUi(sel.anchorNode) || !sel.rangeCount || !selectedPieces(sel.getRangeAt(0)).length) {
         redactBtn.hidden = true;
         return;
       }
@@ -502,18 +506,58 @@
     }, 60);
   }
 
+  // The redactor matches custom values per text node, as whole words, from 3
+  // characters (DOMRedactor.compileTerms). A selection is therefore stored the
+  // same way, or it would look masked here and still reach the AI.
+  const MIN_CUSTOM = 3;
+  const isWordChar = (ch) => Boolean(ch) && /[\p{L}\p{N}]/u.test(ch);
+  const cleanValue = (s) => s.replace(/\s+/g, ' ').trim();
+
+  /** The selected part of every text node in `range`, widened to whole words. */
+  function selectedPieces(range) {
+    const nodes = [];
+    const root = range.commonAncestorContainer;
+    if (root.nodeType === Node.TEXT_NODE) {
+      nodes.push(root);
+    } else {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        if (range.intersectsNode(n) && !isOwnUi(n) && !(n.parentElement && SKIP_TAGS.test(n.parentElement.tagName))) nodes.push(n);
+      }
+    }
+    const pieces = [];
+    for (const node of nodes) {
+      const text = node.nodeValue || '';
+      let start = node === range.startContainer ? range.startOffset : 0;
+      let end = node === range.endContainer ? range.endOffset : text.length;
+      // Whole words only: a part of a word would never be matched when sending
+      while (start > 0 && isWordChar(text[start - 1]) && isWordChar(text[start])) start -= 1;
+      while (end < text.length && isWordChar(text[end]) && isWordChar(text[end - 1])) end += 1;
+      // Trim spaces so the on-page mask fits the words
+      while (start < end && /\s/.test(text[start])) start += 1;
+      while (end > start && /\s/.test(text[end - 1])) end -= 1;
+      const value = cleanValue(text.slice(start, end));
+      if (value.length >= MIN_CUSTOM && /[\p{L}\p{N}]/u.test(value)) pieces.push({ node, start, end, value });
+    }
+    return pieces;
+  }
+
   function onRedactSelection(e) {
     e.preventDefault();
     e.stopPropagation();
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return;
-    const range = sel.getRangeAt(0).cloneRange();
-    const value = sel.toString().replace(/\s+/g, ' ').trim();
-    if (!value) return;
-    const item = textItemFor('CUSTOM', value);
-    item.custom = true;
-    item.state = 'masked';
-    item.targets.push({ range, node: range.startContainer });
+    // One custom value per text node: "Koramangala <b>Bangalore</b>" is stored
+    // as "Koramangala" and "Bangalore", each matched where it actually is
+    const pieces = selectedPieces(sel.getRangeAt(0));
+    if (!pieces.length) return;
+    for (const p of pieces) {
+      const item = textItemFor('CUSTOM', p.value);
+      item.custom = true;
+      item.state = 'masked';
+      addRange(item, p.node, p.start, p.end);
+    }
     sel.removeAllRanges();
     redactBtn.hidden = true;
     render();

@@ -24,7 +24,9 @@ _TOOLS = TOOLS if LLM_VISION else [t for t in TOOLS if t["function"]["name"] != 
 CALENDAR_TOOLS = {"check_calendar", "add_calendar_event"}
 _TOOLS_NO_CAL = [t for t in _TOOLS if t["function"]["name"] not in CALENDAR_TOOLS]
 _CAL_HINT = re.compile(
-    r"\b(calendar|schedule|scheduling|free|busy|available|availability|slot|meeting|appointment|remind(?:er)?)\b", re.I)
+    # calendar + its usual misspellings (calender, calandar, calendr), gcal, and time / booking words
+    r"\b(cal[ae]nd[ae]?rs?|gcal|schedul\w*|free|busy|available|availability|slots?|meetings?|appointments?"
+    r"|events?|remind(?:er|ers)?|agenda|diary)\b", re.I)
 MAX_CALENDAR_ADDS = 3
 MAX_CALENDAR_DAYS = 31
 

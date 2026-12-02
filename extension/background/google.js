@@ -144,6 +144,15 @@
     return { configured: true, connected: Boolean(t.token) };
   }
 
+  /**
+   * Cheap check for the agent: set up and connected once (no token needed).
+   * The token is renewed only when a calendar action actually runs; if that
+   * fails, the island offers to connect again.
+   */
+  async function isConnected() {
+    return configured() && (await isFlagged());
+  }
+
   async function connect() {
     if (!configured()) return { ok: false, error: 'not_configured' };
     const t = await requestToken(true);
@@ -293,7 +302,7 @@
     return { ok: true, htmlLink: /^https:\/\/(www\.)?google\.com\/calendar\//.test(link) ? link : null };
   }
 
-  global.PrivSightGoogle = Object.freeze({ status, connect, disconnect, freeBusy, createEvent, describeRange, configured });
+  global.PrivSightGoogle = Object.freeze({ status, isConnected, connect, disconnect, freeBusy, createEvent, describeRange, configured });
 
   // ── Settings page messages (PrivSight's own pages only) ─────
   function fromExtensionPage(sender) {

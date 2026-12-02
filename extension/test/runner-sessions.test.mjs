@@ -41,7 +41,7 @@ function area() {
   };
 }
 
-function setup({ planReplies = [], turnReplies = [] } = {}) {
+function setup({ planReplies = [], turnReplies = [], tabReply = null } = {}) {
   const tabs = new Map([
     [1, { id: 1, windowId: 10, groupId: -1, url: 'https://shop.example/', status: 'complete', active: true, pinned: false }],
     [2, { id: 2, windowId: 10, groupId: -1, url: 'https://news.example/', status: 'complete', active: false, pinned: false }],
@@ -84,9 +84,16 @@ function setup({ planReplies = [], turnReplies = [] } = {}) {
         sent.push([tabId, message]);
         let reply = { ok: true };
         if (message.type === 'CAPTURE_STATE') reply = { ok: true, data: { sanitized_dom: [], url: tabs.get(tabId)?.url, title: 'T', stats: {} } };
+        if (tabReply) reply = tabReply(tabId, message) ?? reply;
         if (cb) setTimeout(() => cb(reply), 0);
       },
-      update: async () => ({}),
+      async update(id, props) {
+        if (props?.active) {
+          for (const t of tabs.values()) if (t.windowId === tabs.get(id).windowId) t.active = t.id === id;
+          sent.push([id, { type: '__ACTIVATED' }]);   // recorded in order with the messages
+        }
+        return { ...tabs.get(id) };
+      },
       create: async () => ({}),
     },
     tabGroups: {
@@ -94,7 +101,7 @@ function setup({ planReplies = [], turnReplies = [] } = {}) {
       async update(id, props) { Object.assign(groups.get(id), props); return groups.get(id); },
       async get(id) { if (!groups.has(id)) throw new Error('No group'); return groups.get(id); },
     },
-    windows: { get: async () => ({ type: 'normal' }), update: async () => ({}), onRemoved: event() },
+    windows: { get: async () => ({ type: 'normal' }), update: async (id, props) => { sent.push([null, { type: '__WINDOW', id, props }]); return {}; }, onRemoved: event() },
     scripting: { executeScript: async () => [] },
     alarms: { create() {}, clear() {}, onAlarm: event() },
   };
@@ -235,4 +242,163 @@ test('closing the group ends its session', async () => {
   assert.equal(hello.visible, false, 'no session any more');
   const stored = b.chrome.storage.session.data.privsightIsland;
   assert.equal(stored.sessions.some((s) => s.scope === `g:${groupId}`), false);
+});
+
+// ── Review before sending: Alt+R and the review button ──────────────
+
+test('Alt+R in a tab without a session: opens PrivSight there with review armed', async () => {
+  const b = setup();
+  await b.R.armReview({ ...b.tabs.get(1) });
+  await flush();
+  assert.ok(b.tabs.get(1).groupId >= 100, 'the tab got its PrivSight group');
+  const st = b.lastState(1);
+  assert.equal(st.visible, true, 'island shown where Alt+R was pressed');
+  assert.equal(st.state.reviewArmed, true);
+  assert.match(st.state.messages.at(-1).text, /Review is on for the first step/);
+  assert.equal(b.statesTo(2).length, 0, 'nothing in the other tab');
+});
+
+test('Alt+R without a tab uses the tab in front', async () => {
+  const b = setup();
+  await b.R.armReview();
+  await flush();
+  assert.equal(b.lastState(1).state.reviewArmed, true, 'tab 1 is the active one');
+});
+
+test('the review button arms review in its own session, not in another group', async () => {
+  const b = setup();
+  await b.R.toggleIsland({ ...b.tabs.get(1) });
+  await b.R.toggleIsland({ ...b.tabs.get(2) });
+  await b.island(2, { type: 'ISLAND_REVIEW_ARM' });
+  await flush();
+  assert.equal(b.lastState(2).state.reviewArmed, true);
+  assert.equal(b.lastState(1).state.reviewArmed, false, 'the first group is untouched');
+});
+
+test('armed review survives a chat-only reply and is used by the next page step', async () => {
+  const b = setup({
+    planReplies: [
+      { type: 'DONE', is_complete: true, text: 'Hi!' },
+      { type: 'OBSERVE', reasoning: 'look' },
+    ],
+    turnReplies: [{ type: 'DONE', is_complete: true, text: 'Done' }],
+  });
+  await b.R.armReview({ ...b.tabs.get(1) });
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'Hii' });
+  await flush(80);
+  assert.equal(b.lastState(1).state.reviewArmed, true, 'still armed: no page was sent');
+  assert.ok(!b.typesTo(1).includes('REVIEW_START'));
+
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'find my order' });
+  await flush(700);
+  const types = b.typesTo(1);
+  assert.ok(types.includes('REVIEW_START'), 'review ran before the first page was sent');
+  assert.ok(types.indexOf('REVIEW_START') < types.indexOf('CAPTURE_STATE'));
+  assert.equal(b.lastState(1).state.reviewArmed, false, 'used up');
+});
+
+test('Alt+R in another group while a task runs: told it is busy, the task is not armed', async () => {
+  const b = setup({ planReplies: [new Promise(() => {})] });
+  await b.R.toggleIsland({ ...b.tabs.get(1) });
+  b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'long task' });
+  await flush();
+  await b.R.armReview({ ...b.tabs.get(2) });
+  await flush();
+  assert.match(b.lastState(2).state.messages.at(-1).text, /busy with a task in another PrivSight group/);
+  assert.equal(b.lastState(1).state.reviewArmed, false);
+});
+
+test('review brings the agent tab to the front first (you were on another tab)', async () => {
+  const b = setup({
+    planReplies: [{ type: 'OBSERVE', reasoning: 'look' }],
+    turnReplies: [{ type: 'DONE', is_complete: true, text: 'Done' }],
+  });
+  await b.R.armReview({ ...b.tabs.get(1) });
+  // The user switches to tab 2 (outside the group) before the task reaches the page
+  b.tabs.get(1).active = false;
+  b.tabs.get(2).active = true;
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'find my order' });
+  await flush(700);
+  const types = b.typesTo(1);
+  assert.ok(types.includes('__ACTIVATED'), 'agent tab activated');
+  assert.ok(types.indexOf('__ACTIVATED') < types.indexOf('REVIEW_START'), 'before the masks / screenshot');
+  assert.equal(b.tabs.get(1).active, true);
+  assert.ok(b.sent.some(([, m]) => m.type === '__WINDOW' && m.props.focused === true), 'its window focused');
+});
+
+test('no tab switching when review is not involved', async () => {
+  const b = setup({
+    planReplies: [{ type: 'OBSERVE', reasoning: 'look' }],
+    turnReplies: [{ type: 'DONE', is_complete: true, text: 'Done' }],
+  });
+  await b.R.toggleIsland({ ...b.tabs.get(1) });
+  b.tabs.get(1).active = false;
+  b.tabs.get(2).active = true;
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'find my order' });
+  await flush(200);
+  assert.ok(!b.typesTo(1).includes('__ACTIVATED'), 'you stay on your own tab');
+  assert.equal(b.tabs.get(2).active, true);
+});
+
+test('Alt+R review, full runner flow: masks, toggle, Send to AI, capture with choices, forget', async () => {
+  const review = { items: [{ id: 'r1', type: 'PHONE', typeLabel: 'Phone', label: '9•••0', state: 'masked', locked: false, count: 1 }],
+    masked: 1, allowed: 0, checking: false };
+  const b = setup({
+    planReplies: [{ type: 'OBSERVE', reasoning: 'look' }],
+    turnReplies: [{ type: 'DONE', is_complete: true, text: 'Done' }],
+    tabReply: (tabId, m) => {
+      if (m.type === 'REVIEW_START') return { ok: true, state: review };
+      if (m.type === 'REVIEW_OP') return { ok: true, state: { ...review, items: [{ ...review.items[0], state: 'allowed' }], masked: 0, allowed: 1 } };
+      if (m.type === 'CAPTURE_STATE') {
+        // agent.js returns the placeholder pairs made with the user's choices
+        return { ok: true, data: { sanitized_dom: [], url: 'https://shop.example/', title: 'T', stats: {}, placeholders: [['[EMAIL_1]', 'a@b.com']] } };
+      }
+      return null;
+    },
+  });
+  await b.R.armReview({ ...b.tabs.get(1) });
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'find my order' });
+  await flush(500);
+  // Review is open: the island gets the review panel (masked labels only)
+  const inReview = b.lastState(1).state;
+  assert.equal(inReview.phase, 'review');
+  assert.equal(inReview.review.items[0].label, '9•••0');
+  assert.ok(!b.typesTo(1).includes('CAPTURE_STATE'), 'nothing captured or sent while reviewing');
+
+  await b.island(1, { type: 'ISLAND_REVIEW', op: 'toggle', id: 'r1' });
+  await flush();
+  assert.equal(b.lastState(1).state.review.items[0].state, 'allowed', 'toggle from the island reaches the page');
+
+  await b.island(1, { type: 'ISLAND_REVIEW', op: 'send' });
+  await flush(300);
+  const types = b.typesTo(1);
+  const commit = types.indexOf('REVIEW_COMMIT');
+  const capture = types.indexOf('CAPTURE_STATE');
+  assert.ok(commit >= 0 && capture > commit, 'committed, then captured');
+  const cap = b.sent.find(([, m]) => m.type === 'CAPTURE_STATE')[1];
+  assert.equal(cap.review, true, 'capture uses the review choices');
+  assert.ok(Array.isArray(cap.seed));
+  assert.ok(types.lastIndexOf('REVIEW_FORGET') > capture, 'one-shot: choices forgotten after the step');
+  const turn = b.backend.calls.find(([k]) => k === 'turn')[1];
+  assert.equal(turn.reviewOutcome, 'reviewed', 'the agent is told the user reviewed');
+  assert.ok(!JSON.stringify(b.backend.calls).includes('a@b.com'), 'placeholder values never reach the backend');
+  assert.equal(b.lastState(1).state.messages.at(-1).text, 'Done');
+});
+
+test('Alt+R review, Cancel: full redaction for that step', async () => {
+  const review = { items: [{ id: 'r1', type: 'EMAIL', typeLabel: 'Email', label: 'p•••@e•••.com', state: 'masked', locked: false, count: 1 }],
+    masked: 1, allowed: 0, checking: false };
+  const b = setup({
+    planReplies: [{ type: 'OBSERVE', reasoning: 'look' }],
+    turnReplies: [{ type: 'DONE', is_complete: true, text: 'Done' }],
+    tabReply: (tabId, m) => (m.type === 'REVIEW_START' ? { ok: true, state: review } : null),
+  });
+  await b.R.armReview({ ...b.tabs.get(1) });
+  await b.island(1, { type: 'ISLAND_SUBMIT', prompt: 'find my order' });
+  await flush(500);
+  await b.island(1, { type: 'ISLAND_REVIEW', op: 'cancel' });
+  await flush(300);
+  const cap = b.sent.find(([, m]) => m.type === 'CAPTURE_STATE')[1];
+  assert.ok(!cap.review, 'no review options: default full redaction');
+  assert.ok(b.typesTo(1).includes('REVIEW_CANCEL'));
 });

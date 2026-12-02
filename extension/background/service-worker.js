@@ -27,8 +27,9 @@ chrome.action.onClicked.addListener((tab) => {
 
 // Alt+R (manifest "commands"): review the next step before anything is sent
 if (chrome.commands?.onCommand) {
-  chrome.commands.onCommand.addListener((command) => {
-    if (command === 'review-next-step') self.PrivSightRunner.armReview();
+  // Chrome passes the tab the shortcut was pressed in: review applies to that tab's session
+  chrome.commands.onCommand.addListener((command, tab) => {
+    if (command === 'review-next-step') self.PrivSightRunner.armReview(tab);
   });
 }
 

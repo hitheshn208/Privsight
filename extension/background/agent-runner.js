@@ -331,6 +331,10 @@
             sendResponse({ ok: true });
             return;
           }
+          case 'ISLAND_REVIEW_ARM':
+            await armReview(tab);   // says the other group is busy, in this island
+            sendResponse({ ok: true });
+            return;
           case 'ISLAND_NEW':
             Object.assign(st, { messages: [], phase: 'idle', ask: null, stats: null, plan: null, pendingUpdate: false });
             publish(st);
@@ -380,7 +384,7 @@
           sendResponse({ ok: true });
           return;
         case 'ISLAND_REVIEW_ARM':
-          armReview();
+          await armReview(tab);
           sendResponse({ ok: true });
           return;
         case 'ISLAND_REVIEW_SITE':
@@ -965,7 +969,9 @@
   // said yes. Real values never come here except as placeholder pairs, which
   // stay in r.placeholders (memory only) to fill in the agent's actions.
   const REVIEW_SITES_KEY = 'privsight-review-sites';
-  let reviewArmedNext = false;   // armed while no task runs: applies to the next task's first step
+  // "Armed" lives in the session (st.reviewArmed): it applies to the next step
+  // that sends a page, in that session's task. A task that never sends a page
+  // (a chat reply such as "Hii") leaves it armed for the next one.
 
   chrome.storage.local.get(REVIEW_SITES_KEY).then((stored) => {
     shared.reviewSites = Array.isArray(stored?.[REVIEW_SITES_KEY]) ? stored[REVIEW_SITES_KEY] : [];
@@ -1003,13 +1009,43 @@
     } catch (_) { /* rules-only until it loads */ }
   }
 
-  /** "Review before sending" button / Alt+R: review the next step. */
-  function armReview() {
+  /** The tab in front of the focused window (Alt+R without a tab). */
+  async function frontTab() {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      return tab || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /**
+   * "Review before sending" button / Alt+R: review the next step that sends a
+   * page, in the session of the tab it was pressed in. That tab gets a
+   * PrivSight group (and the island) if it has none yet.
+   */
+  async function armReview(tab) {
+    await uiReady;
+    const where = tab?.id != null ? tab : await frontTab();
+    let st = ui;
+    if (where && !isRestrictedUrl(where.url) && /^(?:https?|file):/.test(where.url || '')) {
+      st = sessionOf(where) || await sessionForOpening(where);
+    }
+    if (!st.scope) return;   // e.g. Alt+R on a browser page: nowhere to show it
+    if (run && st !== ui) {
+      // A task is running in another PrivSight group: arming applies to that task's group
+      st.shown = true;
+      st.messages = [...st.messages, { role: 'agent', text: 'PrivSight is busy with a task in another PrivSight group. Use review there, or wait for it to finish.', kind: 'stopped', ts: Date.now() }].slice(-MAX_MESSAGES);
+      if (where) await ensureIsland(where);
+      publish(st);
+      return;
+    }
+    if (!run) ui = st;
     warmPiiEngine();
     if (run) run.reviewArmed = true;
-    else reviewArmedNext = true;
     ui.reviewArmed = true;
     ui.shown = true;
+    if (where) await ensureIsland(where);
     addMessage('agent', run
       ? 'Review is on for the next step: you will choose what the AI may see before anything is sent.'
       : 'Review is on for the first step of your next task.', 'stopped');
@@ -1075,8 +1111,26 @@
   }
 
   /** Shows masks on the page and waits for Send / Cancel. Returns 'send' or 'cancel'. */
+  /**
+   * Review needs the user on the agent's page: they choose on it, and faces /
+   * QR codes can only be found in a screenshot of the tab that is in front
+   * (background/tab-capture.js). Brings that tab (and its window) forward.
+   */
+  async function bringToFront(tabId) {
+    const tab = await tabGet(tabId);
+    if (!tab?.id) return;
+    try {
+      if (!tab.active) await chrome.tabs.update(tab.id, { active: true });
+      if (tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true });
+    } catch (_) { /* tab closed meanwhile */ }
+    // Let the switch paint before the page takes its screenshot
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
   async function runReview(r, reason = null) {
     await waitForTabReady(r.tabId).catch(() => {});
+    if (r.aborted) return 'cancel';
+    await bringToFront(r.tabId);
     if (r.aborted) return 'cancel';
     setStatus('Finding personal data to review');
     const res = await sendToTab(r.tabId, { type: 'REVIEW_START' }, 20000);
@@ -1180,11 +1234,13 @@
 
   async function startPlanning(r, taskGoal, backendTask) {
     // Both are local and quick; capped so they never hold up the plan
-    const [cal, memories] = await Promise.all([
-      self.PrivSightGoogle ? withTimeout(self.PrivSightGoogle.status().catch(() => ({})), 1500, {}) : {},
+    // Calendar: "connected once" is enough here (no token fetch, which can be
+    // slow after the 1-hour token expires); the token is renewed when used
+    const [calendarConnected, memories] = await Promise.all([
+      self.PrivSightGoogle ? withTimeout(self.PrivSightGoogle.isConnected().catch(() => false), 1500, false) : false,
       memoryStore ? withTimeout(memoryStore.pick(taskGoal, r.startUrl).catch(() => []), 1500, []) : [],
     ]);
-    r.calendarConnected = Boolean(cal && cal.connected);
+    r.calendarConnected = Boolean(calendarConnected);
     return AgentBackendClient.postTaskPlan({
       sessionId: r.sessionId,
       task: backendTask,
@@ -1339,14 +1395,14 @@
       groupId: ui.groupId != null ? ui.groupId : null,   // the session's tab group: new tabs open into it
       aborted: false, userResumeResolver: null,
       // Review mode: token -> real value, memory only (never stored, never sent)
-      placeholders: new Map(), reviewArmed: reviewArmedNext, agentReview: false, agentReviewReason: null,
+      placeholders: new Map(), reviewArmed: Boolean(ui.reviewArmed), agentReview: false, agentReviewReason: null,
       reviewOutcome: null, reviewResolver: null, reviewAskResolver: null,
       // Google Calendar: result of the last calendar action, sent with the next step
       toolResult: null, calendarConnected: false, googleAskResolver: null,
       // ask_user: the user's typed answer, sent with the next step
       userReply: null, replyResolver: null,
     };
-    reviewArmedNext = false;
+    // ui.reviewArmed stays on (the button shows it) until a page step uses it (maybeReview)
     // Review may come up on this task: start loading the name finder now
     if (r.reviewArmed || (shared.reviewSites || []).length) warmPiiEngine();
     run = r;

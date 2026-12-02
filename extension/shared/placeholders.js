@@ -37,8 +37,9 @@
 
   const TOKEN_RE = /\[([A-Z][A-Z_]*?)_(\d+)\]/g;
 
+  /** Same value, any spacing / line breaks: one key ("Koramangala\n  Bangalore" = "Koramangala Bangalore"). */
   function normalise(value) {
-    return String(value == null ? '' : value).trim();
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
   }
 
   /**
@@ -127,8 +128,9 @@
     // A value the user masked by hand is never also allowed
     const allow = new Set((decisions.allow || []).map(String).filter((v) => v && !custom.includes(v)));
     const map = createPlaceholderMap(seed || []);
-    const termTypes = new Map(decisions.termTypes || []);
-    custom.forEach((v) => termTypes.set(v, 'CUSTOM'));
+    // Keyed like tokenFor's lookups (any spacing = same value)
+    const termTypes = new Map((decisions.termTypes || []).map(([v, t]) => [normalise(v), t]));
+    custom.forEach((v) => termTypes.set(normalise(v), 'CUSTOM'));
     const hooks = { allow, token: (kind, value) => map.tokenFor(kind, value, termTypes) };
     // Every value the review showed (masked or allowed): masked ones are caught
     // anywhere they appear (page title, text the scan didn't reach), allowed

@@ -247,3 +247,14 @@ test('backend payload: calendar result goes as tool_result, nothing else', async
   assert.equal(second.tool_result, 'event added: Haircut (Sat 5 Dec, 16:00–16:30)');
   assert.ok(!sent.join('').includes('ya29') && !sent.join('').includes('htmlLink'));
 });
+
+test('isConnected: connected once is enough, even when the token has expired', async () => {
+  const g = load({ tokens: [TOKEN] });   // no second token: a renewal would fail
+  assert.equal(await g.G.isConnected(), false);
+  await g.G.connect();
+  g.session.privsightGoogleToken.expiresAt = Date.now() - 1000;
+  assert.equal(await g.G.isConnected(), true, 'no token fetch needed');
+  assert.deepEqual(g.calls.interactive, [true], 'no sign-in window, no renewal attempt');
+  const unconfigured = load({ clientId: 'PASTE_YOUR_CLIENT_ID.apps.googleusercontent.com' });
+  assert.equal(await unconfigured.G.isConnected(), false);
+});

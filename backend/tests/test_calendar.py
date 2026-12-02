@@ -151,3 +151,17 @@ def test_calendar_website_is_never_opened_by_a_plan(fake):
     r = start("when am I free this weekend", connected=True)
     assert r.action.type == "check_calendar", "the tool is used, not the website"
     assert all(item.get("url") is None for item in _state(graph)["plan"])
+
+
+def test_calendar_misspellings_and_wording_offer_the_tools(fake, monkeypatch):
+    for task in ("Can you add to calender to buy Zebronics Transformer-M from amazon on 15 of this month",
+                 "put it in my calandar", "add an event for friday", "remind me to pay rent on the 1st",
+                 "Can't you add to google calender"):
+        llm, _ = fake(actions=[("click", {"target_id": 1, "reason": "x"})])
+        offered = _record_tools(monkeypatch, llm)
+        start(task)
+        assert "add_calendar_event" in offered[-1], task
+    llm, _ = fake(actions=[("click", {"target_id": 1, "reason": "x"})])
+    offered = _record_tools(monkeypatch, llm)
+    start("compare keyboard prices")
+    assert "add_calendar_event" not in offered[-1]
