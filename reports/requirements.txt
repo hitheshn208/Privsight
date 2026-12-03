@@ -1,0 +1,8 @@
+# Build the PDF (source/build_report.py) and the charts (source/make_figures.py)
+reportlab==5.1.3
+pillow==13.0.0
+matplotlib==3.11.2
+
+# Re-run the prompt evaluation (eval/run_eval.py); not needed just to build the PDF
+openai==1.51.0
+python-dotenv==1.2.4

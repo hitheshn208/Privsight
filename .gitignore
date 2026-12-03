@@ -47,3 +47,4 @@ startserver.sh
 # Extension signing key (scripts/make-extension-key.mjs)
 scripts/.keys/
 *.pem
+*.pdf

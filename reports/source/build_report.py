@@ -21,6 +21,7 @@ from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import inch
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (CondPageBreak, Image, KeepTogether, ListFlowable, ListItem, NextPageTemplate,
@@ -109,7 +110,7 @@ def sc(text: str, size: float) -> str:
 SECTION_NO = ["I", "II", "III", "IV", "V", "VI"]
 
 
-def section(n: int, title: str, new_page=False):
+def section(n: int, title: str, new_page=True):
     items = [PageBreak()] if new_page else []
     items.append(P(f"{SECTION_NO[n - 1]}. {sc(title, 14)}", H1))
     return items
@@ -286,10 +287,21 @@ def out_text(r):
 
 # --------------------------------------------------------------------------- page templates
 
+_lw, _lh = ImageReader(str(LOGO)).getSize()
+LOGO_RATIO = _lh / _lw   # real height/width, so the logo's left edge sits on the text margin
+
+
+def _border(canvas):
+    canvas.setLineWidth(1.0)
+    canvas.rect(0.5 * inch, 0.5 * inch, letter[0] - 1.0 * inch, letter[1] - 1.0 * inch)
+
+
 def _footer(canvas, doc):
     canvas.saveState()
-    canvas.drawImage(str(LOGO), 1.25 * inch, letter[1] - 0.92 * inch, width=1.75 * inch, height=1.75 * inch * 117 / 540,
-                     mask="auto", preserveAspectRatio=True)
+    _border(canvas)
+    w = 1.4 * inch
+    h = w * LOGO_RATIO
+    canvas.drawImage(str(LOGO), 1.25 * inch, letter[1] - 0.56 * inch - h, width=w, height=h, mask="auto")
     y = 0.72 * inch
     canvas.setLineWidth(0.6)
     canvas.line(1.25 * inch, y + 12, letter[0] - 1.0 * inch, y + 12)
@@ -301,8 +313,10 @@ def _footer(canvas, doc):
 
 def _cover(canvas, doc):
     canvas.saveState()
-    canvas.drawImage(str(LOGO), 1.25 * inch, letter[1] - 1.45 * inch, width=2.6 * inch, height=2.6 * inch * 117 / 540,
-                     mask="auto", preserveAspectRatio=True)
+    _border(canvas)
+    w = 2.6 * inch
+    h = w * LOGO_RATIO
+    canvas.drawImage(str(LOGO), 1.25 * inch, letter[1] - 0.7 * inch - h, width=w, height=h, mask="auto")
     canvas.restoreState()
 
 
@@ -443,7 +457,7 @@ E = story.extend
 # ---- cover
 TITLE_TEXT = "PrivSight: A Privacy-Preserving Browser Agent Using Prompt-Engineered LLM Planning and On-Device Redaction"
 cov = lambda t, size=12, font="TNR", lead=None, after=6: P(t, ParagraphStyle("cv", fontName=font, fontSize=size, leading=lead or size * 1.3,
-                                                                                 alignment=TA_CENTER, spaceAfter=after))
+                                                                                alignment=TA_CENTER, spaceAfter=after))
 E([Spacer(1, 0.55 * inch),
    cov("Department of Computer Science and Engineering", 20, "TNR-B", after=30),
    cov("<i>A Project Report on</i>", 12, after=10),
@@ -451,8 +465,10 @@ E([Spacer(1, 0.55 * inch),
    cov("For the Course – Prompt Engineering (24CSAEC510)", 12, "TNR-B", after=4),
    cov("20 Marks Component – Project Based Learning (PBL)", 12, after=34),
    cov("<i>Submitted by</i>", 12, after=8)])
-stu = Table([[P("<b>&lt;Student 1 Name&gt;</b>", BODY_NI), P("<b>1MS2_CS___</b>", BODY_NI)],
-             [P("<b>&lt;Student 2 Name&gt;</b>", BODY_NI), P("<b>1MS2_CS___</b>", BODY_NI)]],
+stu = Table([
+            [P("<b>Mayura Krishna G</b>", BODY_NI), P("<b>1MS24CS096</b>", BODY_NI)],
+            # [P("<b>N Satvik</b>", BODY_NI), P("<b>1MS24CS105</b>", BODY_NI)]
+            ],
             colWidths=[2.3 * inch, 1.5 * inch])
 stu.setStyle(TableStyle([("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
 E([stu, Spacer(1, 12), cov("<i>Under the guidance of</i>", 12, after=8), cov("Prof. Brunda G", 12, "TNR-B", after=2),
@@ -947,6 +963,11 @@ T6 = [[{"legacy": "Legacy regex + Compromise.js", "rules": "New engine, rules on
       for k in ("legacy", "rules", "rules_ner")]
 E(table("Redaction Recall and Keep Rate (%)", ["Engine", "Tuning recall", "Tuning keep", "Held-out recall", "Held-out keep"], T6,
         [2.1 * inch, 1.15 * inch, 0.95 * inch, 1.15 * inch, 0.9 * inch]))
+A(P("Appendix C shows one full run on the project's demo bank site, where all names and numbers are made up. The "
+    "user asked for the available balance and the last payment. The agent paused at the login page for the user to "
+    "sign in (Fig. 6), then worked on the account page (Fig. 7). Its answer gave the balance and showed the payee's name "
+    "as redacted (Fig. 8). The dashboard lists the masked items per session (Fig. 9), and the local trace shows what the model saw: names, card number and Aadhaar replaced by "
+    "[REDACTED] and the QR code blacked out (Figs. 10 and 11)."))
 
 A(sub("D", "Sample Outputs and Error Analysis"))
 s1a, s1b = sample("P1", "PL17"), sample("P7", "PL17")
@@ -1078,13 +1099,29 @@ for l in LABELS:
 A(PageBreak())
 A(P("APPENDIX B – TEAM CONTRIBUTION", ParagraphStyle("bh", parent=H1, fontSize=14)))
 tb = Table([[P("<b>Name</b>", CELL), P("<b>USN</b>", CELL), P("<b>Contribution</b>", CELL)],
-            [P("&lt;Student 1 Name&gt;", CELL), P("", CELL), P("", CELL)],
-            [P("&lt;Student 2 Name&gt;", CELL), P("", CELL), P("", CELL)]],
+            [P("Mayura Krishna G", CELL), P("1MS24CS096", CELL), P("Chrome extension, on-device redaction, DOM mapping, documentation", CELL)],
+            [P("-", CELL), P("", CELL), P("", CELL)]],
            colWidths=[2.0 * inch, 1.4 * inch, TEXT_W - 3.4 * inch], rowHeights=[None, 0.4 * inch, 0.4 * inch])
 tb.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.6, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
 E([tb, Spacer(1, 12)])
-A(P("<b>GitHub / Demo Link:</b> https://github.com/hitheshn208/Privsight-wHACKiest", BODY_NI))
+A(P("<b>GitHub:</b> https://github.com/hitheshn208/Privsight", BODY_NI))
 A(P("<b>Evaluation material:</b> reports/eval/ (test set, replay script, raw outputs and summaries).", BODY_NI))
+
+# ---- Appendix C
+A(PageBreak())
+A(P("APPENDIX C – SYSTEM SCREENSHOTS", ParagraphStyle("ch", parent=H1, fontSize=14)))
+A(P("The screenshots below come from one run on the Kestrel Bank demo site included with the project. The site is "
+    "fictional and all data on it is made up.", BODY))
+SHOTS = [
+    ("screenshot1.png", "The agent pauses at the login page. The panel asks the user to sign in on the page; the agent does not type the password."),
+    ("screenshot2.png", "The account page as the user sees it, with name, card number, account number and a UPI QR code, while the agent works."),
+    ("screenshot3.png", "The final answer: the available balance and the last transaction, with the payee's name shown as redacted."),
+    ("screenshot4.png", "The PrivSight dashboard: masked items per day by category, top sites and session history."),
+    ("screenshot5.png", "The screenshot kept on the device at step 4: names and card details replaced by [REDACTED] and the QR code blacked out."),
+    ("screenshot6.png", "The session trace: per-step masked counts, the action received from the backend, and what was sent."),
+]
+for fname, cap in SHOTS:
+    E(figure(HERE / "assets" / fname, cap, width=TEXT_W))
 
 
 def main():
