@@ -963,13 +963,35 @@ T6 = [[{"legacy": "Legacy regex + Compromise.js", "rules": "New engine, rules on
       for k in ("legacy", "rules", "rules_ner")]
 E(table("Redaction Recall and Keep Rate (%)", ["Engine", "Tuning recall", "Tuning keep", "Held-out recall", "Held-out keep"], T6,
         [2.1 * inch, 1.15 * inch, 0.95 * inch, 1.15 * inch, 0.9 * inch]))
-A(P("Appendix C shows one full run on the project's demo bank site, where all names and numbers are made up. The "
-    "user asked for the available balance and the last payment. The agent paused at the login page for the user to "
-    "sign in (Fig. 6), then worked on the account page (Fig. 7). Its answer gave the balance and showed the payee's name "
-    "as redacted (Fig. 8). The dashboard lists the masked items per session (Fig. 9), and the local trace shows what the model saw: names, card number and Aadhaar replaced by "
-    "[REDACTED] and the QR code blacked out (Figs. 10 and 11)."))
+A(sub("D", "System Demonstration"))
+A(P("Figs. 6 to 11 show one full run on the Kestrel Bank demo site that comes with the project. The site is fictional "
+    "and all names and numbers on it are made up. The user asked: “What is my available balance and who did I last send "
+    "money to?”"))
+SHOTS = [
+    ("screenshot1.png", "The agent pauses at the login page. The panel asks the user to sign in on the page; the agent does not type the password.",
+     "The agent first reached the login page. Instead of typing the customer ID and password, it paused and asked the "
+     "user to sign in on the page (Fig. 6). The extension uses this pause for forms such as login, OTP and payment."),
+    ("screenshot2.png", "The account page as the user sees it, with name, card number, account number and a UPI QR code, while the agent works.",
+     "After sign-in, the account page shows the user's name, card number, account number, IFSC and a UPI QR code "
+     "(Fig. 7). This is what the user sees; it is not what the model receives."),
+    ("screenshot3.png", "The final answer: the available balance and the last transaction, with the payee's name shown as redacted.",
+     "The answer gave the balance and the last transaction (Fig. 8). The payee's name stayed masked in the answer, "
+     "because the model only ever saw it as a redacted value."),
+    ("screenshot4.png", "The PrivSight dashboard: masked items per day by category, top sites and session history.",
+     "The dashboard reads the local trace and shows how many items were masked per day and by category, the sites "
+     "used and each session (Fig. 9)."),
+    ("screenshot5.png", "The screenshot kept on the device at step 4: names and card details replaced by [REDACTED] and the QR code blacked out.",
+     "Fig. 10 shows the masked screenshot stored for one step. Names and card details are replaced by [REDACTED] and the "
+     "QR code is blacked out. The trace marks it as kept on the device and never sent."),
+    ("screenshot6.png", "The session trace: per-step masked counts, the action received from the backend, and what was sent.",
+     "Fig. 11 shows the per-step trace: the number of masked items by type, the action the backend returned (a click, "
+     "then a screenshot request) and the exact payload that was sent."),
+]
+for fname, cap, text in SHOTS:
+    A(P(text))
+    E(figure(HERE / "assets" / fname, cap, width=TEXT_W * 0.92))
 
-A(sub("D", "Sample Outputs and Error Analysis"))
+A(sub("E", "Sample Outputs and Error Analysis"))
 s1a, s1b = sample("P1", "PL17"), sample("P7", "PL17")
 A(P("<b>Sample 1 (fixed by a prompt change).</b> Task “hi” on google.com, planner."))
 E([boxed([P(f"<b>P1 output:</b> {escape(out_text(s1a))}", BOX), P(f"<b>P7 output:</b> {escape(out_text(s1b))}", BOX)]), Spacer(1, 6)])
@@ -997,7 +1019,7 @@ A(P("The planning rule says never to plan entering personal data and to plan a u
     "read_page to find a price, appeared in every version including P0. In the real graph this case does not reach the "
     "actor: a todo item of kind “read” triggers read_page through the deterministic todo_step node."))
 
-A(sub("E", "Limitations and Ethical Considerations"))
+A(sub("F", "Limitations and Ethical Considerations"))
 A(P("<b>Limitations of the evaluation.</b> The test set is small and synthetic, and its checks were written by the "
     "authors. The replay used one model (gpt-4o-mini), while most real use logged in the backend was on deepseek-chat, "
     "which has only JSON mode and no schema enforcement. Format compliance of 100% therefore says more about strict "
@@ -1106,23 +1128,6 @@ tb.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.6, colors.black), ("VALIGN"
 E([tb, Spacer(1, 12)])
 A(P("<b>GitHub:</b> https://github.com/hitheshn208/Privsight", BODY_NI))
 A(P("<b>Evaluation material:</b> reports/eval/ (test set, replay script, raw outputs and summaries).", BODY_NI))
-
-# ---- Appendix C
-A(PageBreak())
-A(P("APPENDIX C – SYSTEM SCREENSHOTS", ParagraphStyle("ch", parent=H1, fontSize=14)))
-A(P("The screenshots below come from one run on the Kestrel Bank demo site included with the project. The site is "
-    "fictional and all data on it is made up.", BODY))
-SHOTS = [
-    ("screenshot1.png", "The agent pauses at the login page. The panel asks the user to sign in on the page; the agent does not type the password."),
-    ("screenshot2.png", "The account page as the user sees it, with name, card number, account number and a UPI QR code, while the agent works."),
-    ("screenshot3.png", "The final answer: the available balance and the last transaction, with the payee's name shown as redacted."),
-    ("screenshot4.png", "The PrivSight dashboard: masked items per day by category, top sites and session history."),
-    ("screenshot5.png", "The screenshot kept on the device at step 4: names and card details replaced by [REDACTED] and the QR code blacked out."),
-    ("screenshot6.png", "The session trace: per-step masked counts, the action received from the backend, and what was sent."),
-]
-for fname, cap in SHOTS:
-    E(figure(HERE / "assets" / fname, cap, width=TEXT_W))
-
 
 def main():
     doc = Doc(OUT_PDF)
