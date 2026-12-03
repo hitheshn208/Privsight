@@ -1,0 +1,26 @@
+{
+  "provider": "openai",
+  "max_tokens": {
+    "planner": 5000,
+    "actor": 5000,
+    "reader": 5000
+  },
+  "versions": {
+    "P1": "e80a989",
+    "P2": "c237c93",
+    "P3": "b650009",
+    "P4": "cd08ec2",
+    "P5": "915e784",
+    "P6": "595c45e",
+    "P7": "c621b54"
+  },
+  "p0": "P7 tools/schemas/renderer + one-line system prompts",
+  "runs": 3,
+  "cases": 50,
+  "models": {
+    "actor": "gpt-4o-mini",
+    "planner": "gpt-4o-mini",
+    "reader": "gpt-4o-mini"
+  },
+  "finished": "2026-12-02 22:57:08"
+}

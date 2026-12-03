@@ -1,0 +1,21 @@
+{
+  "source": "node test/eval.mjs on a scratch copy of 'Script Redaction' (same js/, test/, models/), run 2026-12-02. Unit tests: 13/13 passed.",
+  "commands": {
+    "rules_ner": "node test/eval.mjs [--corpus=holdout]",
+    "rules": "node test/eval.mjs --no-ner [--corpus=holdout]",
+    "legacy": "node test/eval.mjs --engine=legacy [--corpus=holdout]"
+  },
+  "rules_ner": {
+    "tuning": {"samples": 38, "caught": 85, "total": 85, "recall": 100.0, "keep_ok": 80, "keep_total": 80, "keep_rate": 100.0, "ms": 391},
+    "holdout": {"samples": 18, "caught": 50, "total": 51, "recall": 98.0, "keep_ok": 57, "keep_total": 57, "keep_rate": 100.0, "ms": 198, "leaks": ["NAME: Chen Wei"]}
+  },
+  "rules": {
+    "tuning": {"samples": 38, "caught": 85, "total": 85, "recall": 100.0, "keep_ok": 80, "keep_total": 80, "keep_rate": 100.0, "ms": 87},
+    "holdout": {"samples": 18, "caught": 47, "total": 51, "recall": 92.2, "keep_ok": 57, "keep_total": 57, "keep_rate": 100.0, "ms": 65, "leaks": ["NAME: Tenzin Dolma", "NAME: Ramakrishnan S", "NAME: Oluwaseun", "NAME: Chen Wei"]}
+  },
+  "legacy": {
+    "tuning": {"samples": 38, "caught": 50, "total": 85, "recall": 58.8, "keep_ok": 70, "keep_total": 80, "keep_rate": 87.5, "ms": 153},
+    "holdout": {"samples": 18, "caught": 15, "total": 51, "recall": 29.4, "keep_ok": 55, "keep_total": 57, "keep_rate": 96.5, "ms": 110}
+  },
+  "test_suites": {"backend_pytest": "87 passed", "extension_node_test": "84 passed", "redaction_node_test": "13 passed"}
+}

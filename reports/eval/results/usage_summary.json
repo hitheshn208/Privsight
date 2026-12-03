@@ -1,0 +1,65 @@
+{
+  "calls": 928,
+  "first": "2026-12-01T06:56:06.389583+00:00",
+  "last": "2026-12-02T08:20:15.345529+00:00",
+  "sessions": 154,
+  "models": {
+    "deepseek-chat": 809,
+    "gpt-4o-mini": 9,
+    "deepseek-flash": 110
+  },
+  "calls_per_session_median": 5.0,
+  "actor_retry_rate_pct": 15.3,
+  "image_calls": 1,
+  "overall_cached_share_pct": 68.6,
+  "nodes": {
+    "actor": {
+      "calls": 518,
+      "mean_prompt_tokens": 3206,
+      "mean_completion_tokens": 101,
+      "cached_share_pct": 77.2,
+      "median_ms": 921.0,
+      "p95_ms": 2038
+    },
+    "reader": {
+      "calls": 159,
+      "mean_prompt_tokens": 1692,
+      "mean_completion_tokens": 171,
+      "cached_share_pct": 9.8,
+      "median_ms": 1207,
+      "p95_ms": 2611
+    },
+    "planner": {
+      "calls": 154,
+      "mean_prompt_tokens": 897,
+      "mean_completion_tokens": 185,
+      "cached_share_pct": 32.8,
+      "median_ms": 1430.0,
+      "p95_ms": 3328
+    },
+    "actor_retry": {
+      "calls": 79,
+      "mean_prompt_tokens": 3742,
+      "mean_completion_tokens": 110,
+      "cached_share_pct": 94.7,
+      "median_ms": 928,
+      "p95_ms": 2466
+    },
+    "compare": {
+      "calls": 11,
+      "mean_prompt_tokens": 738,
+      "mean_completion_tokens": 289,
+      "cached_share_pct": 1.6,
+      "median_ms": 1867,
+      "p95_ms": 3838
+    },
+    "replanner": {
+      "calls": 7,
+      "mean_prompt_tokens": 1200,
+      "mean_completion_tokens": 317,
+      "cached_share_pct": 3.0,
+      "median_ms": 1599,
+      "p95_ms": 4900
+    }
+  }
+}
